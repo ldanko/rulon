@@ -39,8 +39,9 @@ async fn app(config: Config) -> Result<(), anyhow::Error> {
     let cancellation_token = CancellationToken::new();
 
     let mac = datalink::interfaces()
-        .first()
-        .context("No network interface found")?
+        .iter()
+        .find(|interface| interface.mac.map(|mac| !mac.is_zero()).unwrap_or(false))
+        .context("No network interface with non-zero MAC found")?
         .mac
         .context("No MAC address found")?;
 
