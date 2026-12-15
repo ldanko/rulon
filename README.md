@@ -19,38 +19,32 @@ control systems and smart building automation.
 - WAGO PFC200 controller with firmware supporting K-Bus operations
 - WAGO PFC Firmware SDK for cross-compilation
 - Rust toolchain 1.85.0 or newer
-- ARM GCC toolchain for cross-compilation
+- WAGO YBP 03.00.05 toolchain (GCC 13.4.0) on Linux x86_64
 
 ## Installation
 
 ### Cross-Compilation Setup
 
-1. Set up the development environment:
+For PFC200 G2 FW32, extract the WAGO toolchain into `/opt`, preserving
+the top-level `ybp-glibc-x86_64-wago-toolchain-03.00.05` directory.
+Build the G2 firmware in `../pfc-firmware-sdk-G2` first. The bridge uses
+the DAL libraries from its `ptxproj/platform-wago-pfcXXX` directory.
+
+Install the Rust ARM target once:
 
 ```bash
-# Clone the repository
-git clone https://github.com/ldanko/kbus_mqtt_bridge.git
-cd kbus_mqtt_bridge
-
-# Set up the development environment
-export PTXPROJ_PATH=/path/to/wago/pfc-firmware-sdk-G2/ptxproj
+rustup target add armv7-unknown-linux-gnueabihf
 ```
 
-2. Configure the ARM GCC toolchain by creating `.cargo/config.toml`
-
-```toml
-[target.armv7-unknown-linux-gnueabihf]
-linker = "/path/to/arm-linux-gnueabihf-gcc"
-
-[extra-link-arg]
-sysroot="/path/to/ptxproj/platform-wago-pfcXXX/sysroot-target"
-```
-
-3. Build the application:
+Run `task build` or use Bash from the bridge repository root:
 
 ```bash
-cargo build --target=armv7-unknown-linux-gnueabihf --release
+source devenv.sh
+cargo build --locked --release
 ```
+
+The binary is `target/armv7-unknown-linux-gnueabihf/release/kbus_mqtt_bridge`.
+The build uses the checked-in DAL bindings in `kbus/kbus-sys/src/bindings.rs`.
 
 ## Configuration
 

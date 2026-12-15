@@ -1,0 +1,19 @@
+version: '3'
+
+tasks:
+  build:
+    desc: Build the release binary for PFC200 G2 FW32
+    cmds:
+      - bash -ec 'source devenv.sh && cargo build --locked --release'
+  deploy:
+    desc: Stage the binary in the admin home directory without restarting the bridge
+    cmds:
+      - scp target/armv7-unknown-linux-gnueabihf/release/kbus_mqtt_bridge admin@pfc200:~/
+  test:
+    desc: Run tests using the mock-kbus implementation
+    cmds:
+      - cargo test --target=x86_64-unknown-linux-gnu --no-default-features --features mock-kbus
+  fmt:
+    desc: Format code using nightly rustfmt
+    cmds:
+      - cargo +nightly fmt

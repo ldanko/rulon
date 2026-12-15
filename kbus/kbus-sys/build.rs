@@ -1,6 +1,7 @@
 use std::{env, path::Path};
 
 fn main() {
+    println!("cargo:rerun-if-env-changed=PTXPROJ_PATH");
     let ptxproj_path = env::var("PTXPROJ_PATH").expect("PTXPROJ_PATH not found");
     if Path::new(&ptxproj_path).is_relative() {
         eprintln!(

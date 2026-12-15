@@ -4,30 +4,40 @@ export RUST_LOG=kbus_mqtt_bridge=warn
 # export RUST_BACKTRACE=1
 
 export KBUS_BRIDGE_DEVICE_NAME=pfc200
-export KBUS_BRIDGE_MQTT_HOST=MQTT_HOST
+export KBUS_BRIDGE_MQTT_HOST=ha
 export KBUS_BRIDGE_MQTT_PORT=1883
 export KBUS_BRIDGE_MQTT_KEEPALIVE=300
 export KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL=60
 
+PIDFILE=/var/run/kbus_mqtt_bridge.pid
+
 run_in_loop() {
+    trap 'exit 0' TERM INT
+
     while true;
     do
-        ./kbus_mqtt_bridge > /var/log/kbus_mqtt_bridge.log
+        ./kbus_mqtt_bridge > /var/log/kbus_mqtt_bridge.log 2>&1
         sleep 3
     done
 }
 
 do_start() {
-    cd /home/admin
-
+    cd /opt/kbus_mqtt_bridge || exit 1
     . ./env
 
     run_in_loop &
+    echo $! > "$PIDFILE"
     exit 0
 }
 
 do_stop() {
-    kill $(ps ax | grep "./kbus_mqtt_bridge" | head -n 1 | cut -d' ' -f1)
+    if [ -f "$PIDFILE" ]; then
+        kill "$(cat "$PIDFILE")" 2>/dev/null || true
+        rm -f "$PIDFILE"
+    fi
+
+    # Stop any remaining child process.
+    killall kbus_mqtt_bridge 2>/dev/null || true
 }
 
 case "$1" in
