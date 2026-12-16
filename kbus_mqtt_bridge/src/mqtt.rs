@@ -21,34 +21,22 @@ use tracing::{info, instrument, trace, warn};
 
 use crate::kbus::KBusEvent;
 
-static SYSTEM: LazyLock<Mutex<System>> = LazyLock::new(|| {
-    let refresh_kind = RefreshKind::nothing()
-        .with_cpu(CpuRefreshKind::nothing().with_cpu_usage())
-        .with_memory(MemoryRefreshKind::nothing().with_ram());
-
-    let sys = System::new_with_specifics(refresh_kind);
-
-    Mutex::new(sys)
-});
+static SYSTEM: Mutex<Option<System>> = Mutex::new(None);
 static APP_START_TIME: LazyLock<Instant> = LazyLock::new(Instant::now);
 static MQTT_MESSAGES_SENT: AtomicU64 = AtomicU64::new(0);
 static MQTT_MESSAGES_RECEIVED: AtomicU64 = AtomicU64::new(0);
 static MQTT_MESSAGES_PROCESSED: AtomicU64 = AtomicU64::new(0);
 static MQTT_MESSAGES_REJECTED: AtomicU64 = AtomicU64::new(0);
 
-fn heartbeat() -> serde_json::Value {
-    let app_uptime = APP_START_TIME.elapsed().as_secs();
-
-    let mqtt_sent = MQTT_MESSAGES_SENT.load(Ordering::Relaxed);
-    let mqtt_received = MQTT_MESSAGES_RECEIVED.load(Ordering::Relaxed);
-    let mqtt_processed = MQTT_MESSAGES_PROCESSED.load(Ordering::Relaxed);
-    let mqtt_rejected = MQTT_MESSAGES_REJECTED.load(Ordering::Relaxed);
-
-    let mut system = SYSTEM.lock().unwrap();
-
+fn system_usage() -> Result<(f32, f32), sysinfo::Error> {
+    let mut cached = SYSTEM.lock().unwrap();
+    let system = match cached.as_mut() {
+        Some(system) => system,
+        None => cached.insert(System::new()?),
+    };
     system.refresh_specifics(
         RefreshKind::nothing()
-            .with_cpu(CpuRefreshKind::nothing().with_cpu_usage())
+            .with_cpu(CpuRefreshKind::nothing().with_usage())
             .with_memory(MemoryRefreshKind::nothing().with_ram()),
     );
 
@@ -60,11 +48,26 @@ fn heartbeat() -> serde_json::Value {
         0.0
     };
 
+    Ok((system.global_cpu_usage(), memory_percentage))
+}
+
+fn heartbeat() -> serde_json::Value {
+    let app_uptime = APP_START_TIME.elapsed().as_secs();
+
+    let mqtt_sent = MQTT_MESSAGES_SENT.load(Ordering::Relaxed);
+    let mqtt_received = MQTT_MESSAGES_RECEIVED.load(Ordering::Relaxed);
+    let mqtt_processed = MQTT_MESSAGES_PROCESSED.load(Ordering::Relaxed);
+    let mqtt_rejected = MQTT_MESSAGES_REJECTED.load(Ordering::Relaxed);
+
+    let (cpu_usage, memory_percentage) = system_usage().unwrap_or_else(|error| {
+        warn!(%error, "Failed to read system usage");
+        (0.0, 0.0)
+    });
     json!({
         "timestamp": Utc::now().to_rfc3339(),
         "app_uptime": app_uptime,
-        "system_uptime": System::uptime(),
-        "cpu_usage": system.global_cpu_usage(),
+        "system_uptime": System::uptime().unwrap_or_default(),
+        "cpu_usage": cpu_usage,
         "memory_usage": memory_percentage,
         "mqtt_stats": {
             "sent": mqtt_sent,
@@ -74,6 +77,14 @@ fn heartbeat() -> serde_json::Value {
             "total": mqtt_received + mqtt_sent
         },
     })
+}
+
+#[test]
+fn heartbeat_keeps_numeric_system_metrics() {
+    let payload = heartbeat();
+    assert!(payload["system_uptime"].is_u64());
+    assert!(payload["cpu_usage"].is_number());
+    assert!(payload["memory_usage"].is_number());
 }
 
 const fn decode_value(payload: &[u8]) -> Option<bool> {

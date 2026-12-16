@@ -14,7 +14,7 @@ The packages keep their own versions and share one Cargo.lock.
 
 ## Host
 
-Run these commands from the workspace root with stable Rust on Linux.
+Run these commands from the workspace root with Rust 1.100 or newer on Linux.
 The default workspace member is the bridge. Its host build uses the mock
 and requires no firmware SDK.
 
