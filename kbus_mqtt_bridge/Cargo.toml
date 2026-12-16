@@ -1,0 +1,37 @@
+[package]
+name = "kbus_mqtt_bridge"
+version = "0.1.0"
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "A bridge between WAGO PFC's K-Bus and MQTT for industrial automation systems, facilitating communication between PLC digital I/O and MQTT brokers"
+readme = "README.md"
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["real-kbus"]
+real-kbus = ["dep:kbus"]
+mock-kbus = ["dep:kbus-mock"]
+
+[dependencies]
+anyhow = "1.0.97"
+bitvec.workspace = true
+chrono = "0.4.40"
+humantime-serde = "1.1.1"
+kbus = { workspace = true, optional = true }
+kbus-mock = { workspace = true, optional = true }
+libc.workspace = true
+pnet = "0.35.0"
+rumqttc = "0.24.0"
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+sysinfo = { version = "0.34.0", default-features = false, features = ["system"] }
+tokio = { version = "1.44.1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time", "signal"] }
+tokio-util = "0.7.14"
+toml = "0.8.20"
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.19", features = ["env-filter"]}
+
+[dev-dependencies]
+tempfile = "3.19.1"
