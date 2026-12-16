@@ -14,43 +14,28 @@ control systems and smart building automation.
 - Heartbeat messages for monitoring
 - Support for WAGO PFC200 controllers
 
-## Requirements
+## Building from the RULON workspace
 
-- WAGO PFC200 controller with firmware supporting K-Bus operations
-- WAGO PFC Firmware SDK for cross-compilation
-- Rust toolchain 1.85.0 or newer
-- WAGO YBP 03.00.05 toolchain (GCC 13.4.0) on Linux x86_64
+Run `cargo build` at the workspace root for the host bridge with simulated
+K-Bus. MQTT remains active when running the application. Use an isolated
+broker for tests.
 
-## Installation
-
-### Cross-Compilation Setup
-
-For PFC200 G2 FW32, extract the WAGO toolchain into `/opt`, preserving
-the top-level `ybp-glibc-x86_64-wago-toolchain-03.00.05` directory.
-Build the G2 firmware in `../pfc-firmware-sdk-G2` first. The bridge uses
-the DAL libraries from its `ptxproj/platform-wago-pfcXXX` directory.
-
-Install the Rust ARM target once:
+For PFC200 G2 FW32, follow the [workspace setup instructions](https://github.com/ldanko/rulon#pfc200-g2-fw32)
+and run `task build:arm:release` or use Bash:
 
 ```bash
-rustup target add armv7-unknown-linux-gnueabihf
+source env-kbus.sh && cargo build --locked --release
 ```
 
-Run `task build` or use Bash from the bridge repository root:
-
-```bash
-source devenv.sh
-cargo build --locked --release
-```
-
-The binary is `target/armv7-unknown-linux-gnueabihf/release/kbus_mqtt_bridge`.
-The build uses the checked-in DAL bindings in `kbus/kbus-sys/src/bindings.rs`.
+The ARM binary is `target/armv7-unknown-linux-gnueabihf/release/kbus_mqtt_bridge`.
+Pre-generated DAL bindings are in `kbus-sys/src/bindings.rs`.
+The example configuration and startup script are in this package directory.
 
 ## Configuration
 
 The application can be configured using:
 1. Environment variables (highest priority)
-2. Config file from command line argument 
+2. Config file from command line argument
 3. Config file from environment variable
 4. Default values (lowest priority)
 

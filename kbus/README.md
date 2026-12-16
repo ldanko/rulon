@@ -14,7 +14,15 @@ triggering bus cycles.
 - High-level API for K-Bus interaction.
 - Support for reading and writing process data.
 
-## Requirements
+## Backend selection
+
+The default build re-exports the in-memory implementation from `kbus-mock`.
+For hardware, source `env-kbus.sh` in the workspace root. The script sets
+the target-specific `kbus_hardware` cfg and the SDK paths. This selects the
+DAL wrapper and its `kbus-sys` dependency. The build profile does not
+affect this choice.
+
+## Hardware requirements
 
 To use this library, you need WAGO PFC firmware SDK and associated libraries for both build time (linking) and runtime use.
 The bindings are pregenerated, so you don't need to regenerate them or have the headers

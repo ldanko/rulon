@@ -1,8 +1,8 @@
 //! # kbus Library
 //!
 //! The **kbus** crate provides a high-level Rust API for interfacing with the K-Bus on
-//! WAGO devices. It is built on top of the low-level FFI bindings found in the `kbus-sys`
-//! crate, which wrap the WAGO Device Abstraction Layer (DAL).
+//! WAGO devices. The hardware build uses the WAGO Device Abstraction Layer
+//! (DAL) via `kbus-sys`. Host builds use the in-memory `kbus-mock` implementation.
 //!
 //! The main entry point to interact with the bus is the [`KBus`] type. For error handling,
 //! refer to the [`Error`] type.
