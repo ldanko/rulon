@@ -9,18 +9,20 @@ readme = "README.md"
 edition.workspace = true
 rust-version.workspace = true
 
+[lints]
+workspace = true
+
 [features]
-default = ["real-kbus"]
-real-kbus = ["dep:kbus"]
-mock-kbus = ["dep:kbus-mock"]
+# Compatibility checks for callers that request a specific backend.
+real-kbus = []
+mock-kbus = []
 
 [dependencies]
 anyhow = "1.0.97"
 bitvec.workspace = true
 chrono = "0.4.40"
 humantime-serde = "1.1.1"
-kbus = { workspace = true, optional = true }
-kbus-mock = { workspace = true, optional = true }
+kbus.workspace = true
 libc.workspace = true
 pnet = "0.35.0"
 rumqttc = "0.24.0"

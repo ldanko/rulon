@@ -8,10 +8,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use bitvec::prelude::*;
-#[cfg(feature = "real-kbus")]
 use kbus::KBus;
-#[cfg(feature = "mock-kbus")]
-use kbus_mock::KBus;
 use serde::{Deserialize, Serialize};
 use tokio::{
     sync::mpsc::{UnboundedReceiver, UnboundedSender},
@@ -20,7 +17,12 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, info_span, instrument, warn};
 
-#[cfg(test)]
+#[cfg(all(feature = "real-kbus", not(kbus_hardware)))]
+compile_error!("real-kbus requires the hardware environment. Source env-kbus.sh first.");
+#[cfg(all(feature = "mock-kbus", kbus_hardware))]
+compile_error!("mock-kbus cannot be used with kbus_hardware.");
+
+#[cfg(all(test, not(kbus_hardware)))]
 mod tests;
 
 /// Maximum number of digital input channels to monitor

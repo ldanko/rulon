@@ -2,10 +2,11 @@
 //!
 //! This module provides a mock implementation of the K-Bus API for testing.
 
-use std::sync::{Arc, Mutex, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
+
+use bitvec::prelude::*;
 
 use crate::error::{Error, Result};
-use bitvec::prelude::*;
 
 // Shared state for simulating I/O
 struct KBusState {
@@ -35,10 +36,7 @@ pub struct Writer<'a> {
 impl<'a> Writer<'a> {
     /// Creates a new writer and initiates the write sequence.
     fn new(_dev: &'a mut KBus, _task_id: u32) -> Result<Writer<'a>> {
-        Ok(Writer {
-            _dev,
-            _task_id,
-        })
+        Ok(Writer { _dev, _task_id })
     }
 
     /// Writes a single bit at the specified offset.
@@ -101,10 +99,7 @@ pub struct Reader<'a> {
 impl<'a> Reader<'a> {
     /// Creates a new reader and initiates the read sequence.
     fn new(_dev: &'a mut KBus, _task_id: u32) -> Result<Reader<'a>> {
-        Ok(Reader {
-            _dev,
-            _task_id,
-        })
+        Ok(Reader { _dev, _task_id })
     }
 
     /// Reads a single bit from the specified offset.

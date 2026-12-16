@@ -3,7 +3,7 @@ set -e
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 if [[ -z "$PTXPROJ_PATH" || -z "$CFLAGS_armv7_unknown_linux_gnueabihf" ]]; then
-  source ../devenv.sh
+  source ../env-kbus.sh
 fi
 
 echo "Generating bindings using PTXPROJ_PATH: $PTXPROJ_PATH"

@@ -13,10 +13,10 @@ async fn test_kbus_event_processing() {
     let cancellation_token = CancellationToken::new();
 
     // Reset mock state before test
-    kbus_mock::reset_state();
+    kbus::reset_state();
 
     // Set an initial input bit in the mock
-    kbus_mock::set_input_bit(5, true).unwrap();
+    kbus::set_input_bit(5, true).unwrap();
 
     // Start the KBUS task in the background
     let task_handle = tokio::spawn(kbus_task(input_tx, output_rx, cancellation_token.clone()));
@@ -43,7 +43,7 @@ async fn test_kbus_event_processing() {
     tokio::time::sleep(tokio::time::Duration::from_millis(15)).await;
 
     // Check if the output was set correctly in the mock
-    assert_eq!(kbus_mock::get_output_bit(10).unwrap(), true);
+    assert!(kbus::get_output_bit(10).unwrap());
 
     // Cleanup
     cancellation_token.cancel();

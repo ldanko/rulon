@@ -3,6 +3,9 @@ resolver = "3"
 members = ["kbus-sys", "kbus", "kbus-mock", "kbus_mqtt_bridge"]
 default-members = ["kbus_mqtt_bridge"]
 
+[workspace.lints.rust]
+unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kbus_hardware)"] }
+
 [workspace.package]
 authors = ["Łukasz Dańko <lukasz.danko@gmail.com>"]
 edition = "2024"

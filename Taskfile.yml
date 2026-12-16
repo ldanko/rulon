@@ -2,18 +2,40 @@ version: '3'
 
 tasks:
   build:
-    desc: Build the release binary for PFC200 G2 FW32
+    desc: Build the host bridge with the simulated K-Bus
     cmds:
-      - bash -ec 'source devenv.sh && cargo build --locked --release'
+      - env -u CARGO_BUILD_TARGET cargo build --locked --features mock-kbus
+
+  build:release:
+    desc: Build the release host bridge with the simulated K-Bus
+    cmds:
+      - env -u CARGO_BUILD_TARGET cargo build --locked --features mock-kbus --release
+
+  build:arm:
+    desc: Build the debug bridge for PFC200 G2 FW32
+    cmds:
+      - bash -ec 'source env-kbus.sh && cargo build --locked --features real-kbus'
+
+  build:arm:release:
+    desc: Build the release bridge for PFC200 G2 FW32
+    cmds:
+      - bash -ec 'source env-kbus.sh && cargo build --locked --features real-kbus --release'
+
   deploy:
-    desc: Stage the binary in the admin home directory without restarting the bridge
+    desc: Stage the ARM release binary in the admin home directory without restarting the bridge
+    deps: [build:arm:release]
     cmds:
       - scp target/armv7-unknown-linux-gnueabihf/release/kbus_mqtt_bridge admin@pfc200:~/
+
   test:
-    desc: Run tests using the mock-kbus implementation
+    desc: Run host tests with the simulated K-Bus
     cmds:
-      - cargo test --target=x86_64-unknown-linux-gnu --no-default-features --features mock-kbus
+      - env -u CARGO_BUILD_TARGET cargo test --locked --features mock-kbus -- --test-threads=1
+
   fmt:
-    desc: Format code using nightly rustfmt
+    desc: Format all workspace packages with nightly rustfmt
+    vars:
+      NIGHTLY:
+        sh: rustup toolchain list | sed -n '/^nightly/{s/ .*//;p;q;}'
     cmds:
-      - cargo +nightly fmt
+      - cargo +{{default "nightly" .NIGHTLY}} fmt --all
