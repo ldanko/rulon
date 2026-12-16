@@ -17,5 +17,4 @@ kbus-mock.workspace = true
 
 [target.'cfg(kbus_hardware)'.dependencies]
 kbus-sys.workspace = true
-libc.workspace = true
 thiserror.workspace = true

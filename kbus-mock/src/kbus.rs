@@ -203,13 +203,13 @@ impl KBus {
     }
 
     /// Creates a new [`Writer`] handle to begin a process data write operation.
-    pub fn writer(&mut self) -> Result<Writer> {
+    pub fn writer(&mut self) -> Result<Writer<'_>> {
         let task_id = 0;
         Writer::new(self, task_id)
     }
 
     /// Creates a new [`Reader`] handle to begin a process data read operation.
-    pub fn reader(&mut self) -> Result<Reader> {
+    pub fn reader(&mut self) -> Result<Reader<'_>> {
         let task_id = 0;
         Reader::new(self, task_id)
     }

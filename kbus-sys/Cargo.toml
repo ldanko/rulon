@@ -9,5 +9,5 @@ readme = "README.md"
 edition.workspace = true
 rust-version.workspace = true
 
-[dependencies]
-libc.workspace = true
+[lints]
+workspace = true

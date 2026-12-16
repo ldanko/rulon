@@ -8,6 +8,9 @@ description = "Mock implementation of the kbus crate for testing"
 edition.workspace = true
 rust-version.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 bitvec.workspace = true
 thiserror.workspace = true

@@ -354,7 +354,6 @@ version = "0.1.0"
 dependencies = [
  "kbus-mock",
  "kbus-sys",
- "libc",
  "thiserror",
 ]
 
@@ -369,9 +368,6 @@ dependencies = [
 [[package]]
 name = "kbus-sys"
 version = "0.1.0"
-dependencies = [
- "libc",
-]
 
 [[package]]
 name = "kbus_mqtt_bridge"
