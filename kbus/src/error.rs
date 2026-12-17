@@ -4,7 +4,7 @@
 //! It includes conversion utilities for the raw DAL return values as well as
 //! error types for string conversion and device-related issues.
 
-use std::ffi::NulError;
+use std::{ffi::NulError, result};
 
 use thiserror::Error;
 
@@ -13,9 +13,9 @@ use crate::ffi;
 /// An enumeration of the possible result codes returned by DAL functions.
 #[repr(i32)]
 pub enum DalResult {
-    Success = ffi::DAL_SUCCESS as i32,
+    Success = ffi::DAL_SUCCESS.cast_signed(),
     Failure = ffi::DAL_FAILURE,
-    NotUsed = ffi::DAL_NOTUSED as i32,
+    NotUsed = ffi::DAL_NOTUSED.cast_signed(),
 }
 
 impl From<i32> for DalResult {
@@ -25,14 +25,24 @@ impl From<i32> for DalResult {
             0 => DalResult::Success,
             1 => DalResult::NotUsed,
             v => {
-                eprintln!("unexpected DAL result value: {}", v);
+                eprintln!("unexpected DAL result value: {v}");
                 DalResult::Failure
             }
         }
     }
 }
 
-/// Error types returned by the kbus library.
+impl DalResult {
+    pub(super) fn into_result(self) -> Result<()> {
+        match self {
+            Self::Success => Ok(()),
+            Self::Failure => Err(Error::DalError),
+            Self::NotUsed => Err(Error::Unimplemented),
+        }
+    }
+}
+
+/// Errors reported by hardware operations.
 #[derive(Debug, Error)]
 pub enum Error {
     /// The function is not implemented by the device.
@@ -56,4 +66,4 @@ impl From<NulError> for Error {
 }
 
 /// A convenient type alias for results returned by the kbus library.
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = result::Result<T, Error>;

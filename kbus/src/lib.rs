@@ -6,6 +6,9 @@
 //!
 //! The main entry point to interact with the bus is the [`KBus`] type. For error handling,
 //! refer to the [`Error`] type.
+//!
+//! [`ProcessImage`] provides local, bounds-checked access to a [`Rail`]'s
+//! process data independently of the selected bus implementation.
 #[cfg(kbus_hardware)]
 use kbus_sys as ffi;
 
@@ -15,6 +18,10 @@ mod dal;
 mod error;
 #[cfg(kbus_hardware)]
 mod kbus;
+mod module;
+mod process_data;
+mod process_image;
+mod rail;
 
 #[cfg(kbus_hardware)]
 pub use error::Error;
@@ -22,3 +29,7 @@ pub use error::Error;
 pub use kbus::KBus;
 #[cfg(not(kbus_hardware))]
 pub use kbus_mock::{Error, KBus, get_output_bit, reset_state, set_input_bit};
+pub use module::{Module, ProcessRegion};
+pub use process_data::{ImageError, ProcessData, ProcessDataMut};
+pub use process_image::{ModuleView, ModuleViewMut, ProcessImage};
+pub use rail::Rail;

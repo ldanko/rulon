@@ -1,12 +1,10 @@
-use tokio::sync::mpsc::unbounded_channel;
+use tokio::{sync::mpsc::unbounded_channel, time::sleep};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
 
 #[tokio::test]
 async fn test_kbus_event_processing() {
-    tracing_subscriber::fmt::init();
-
     // Setup channels for testing
     let (input_tx, mut input_rx) = unbounded_channel();
     let (output_tx, output_rx) = unbounded_channel();
@@ -22,12 +20,12 @@ async fn test_kbus_event_processing() {
     let task_handle = tokio::spawn(kbus_task(input_tx, output_rx, cancellation_token.clone()));
 
     // Wait a bit to let the task initialize and read inputs
-    tokio::time::sleep(tokio::time::Duration::from_millis(15)).await;
+    sleep(Duration::from_millis(15)).await;
 
     // We should receive an event for bit 5 which was set to true
     if let Some(event) = input_rx.recv().await {
         assert_eq!(event.channel, 5);
-        assert_eq!(event.value, true);
+        assert!(event.value);
     } else {
         panic!("Expected to receive an event");
     }
@@ -40,7 +38,7 @@ async fn test_kbus_event_processing() {
     output_tx.send(output_event).unwrap();
 
     // Wait for the event to be processed
-    tokio::time::sleep(tokio::time::Duration::from_millis(15)).await;
+    sleep(Duration::from_millis(15)).await;
 
     // Check if the output was set correctly in the mock
     assert!(kbus::get_output_bit(10).unwrap());

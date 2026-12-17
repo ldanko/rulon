@@ -2,6 +2,8 @@
 //!
 //! Error types for the kbus-mock crate.
 
+use std::result;
+
 use thiserror::Error;
 
 /// Error types returned by the kbus-mock library.
@@ -19,4 +21,4 @@ pub enum Error {
 }
 
 /// A convenient type alias for results returned by the kbus-mock library.
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = result::Result<T, Error>;

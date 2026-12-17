@@ -130,13 +130,16 @@ impl Config {
     ///
     /// * `config_path` - Optional path to a configuration file from command line
     pub fn load(config_path: Option<PathBuf>) -> Result<Config, anyhow::Error> {
+        Self::load_with_env(config_path, |key| env::var(key).ok())
+    }
+
+    fn load_with_env(
+        config_path: Option<PathBuf>,
+        lookup: impl Fn(&str) -> Option<String>,
+    ) -> Result<Config, anyhow::Error> {
         // Try to get config file path from environment if not provided via command line
-        let config_path = config_path.or_else(|| {
-            env::var("KBUS_BRIDGE_CONFIG_FILE")
-                .ok()
-                .as_ref()
-                .map(PathBuf::from)
-        });
+        let config_path =
+            config_path.or_else(|| lookup("KBUS_BRIDGE_CONFIG_FILE").map(PathBuf::from));
 
         // Override with config file if provided
         let mut config = if let Some(path) = config_path {
@@ -151,23 +154,23 @@ impl Config {
 
         // Override with environment variables if they exist
 
-        if let Ok(device_name) = env::var("KBUS_BRIDGE_DEVICE_NAME") {
+        if let Some(device_name) = lookup("KBUS_BRIDGE_DEVICE_NAME") {
             config.device_name = device_name;
         }
 
-        if let Ok(broker_host) = env::var("KBUS_BRIDGE_MQTT_HOST") {
+        if let Some(broker_host) = lookup("KBUS_BRIDGE_MQTT_HOST") {
             config.mqtt.broker_host = broker_host;
         }
 
-        if let Ok(username) = env::var("KBUS_BRIDGE_MQTT_USERNAME") {
+        if let Some(username) = lookup("KBUS_BRIDGE_MQTT_USERNAME") {
             config.mqtt.username = Some(username);
         }
 
-        if let Ok(password) = env::var("KBUS_BRIDGE_MQTT_PASSWORD") {
+        if let Some(password) = lookup("KBUS_BRIDGE_MQTT_PASSWORD") {
             config.mqtt.password = Some(password);
         }
 
-        if let Ok(port_str) = env::var("KBUS_BRIDGE_MQTT_PORT") {
+        if let Some(port_str) = lookup("KBUS_BRIDGE_MQTT_PORT") {
             if let Ok(port) = port_str.parse::<u16>() {
                 config.mqtt.broker_port = port;
             } else {
@@ -178,7 +181,7 @@ impl Config {
             }
         }
 
-        if let Ok(keepalive_str) = env::var("KBUS_BRIDGE_MQTT_KEEPALIVE") {
+        if let Some(keepalive_str) = lookup("KBUS_BRIDGE_MQTT_KEEPALIVE") {
             if let Ok(keepalive) = keepalive_str.parse::<u64>() {
                 config.mqtt.keepalive = Duration::from_secs(keepalive);
             } else {
@@ -189,7 +192,7 @@ impl Config {
             }
         }
 
-        if let Ok(heartbeat_str) = env::var("KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL") {
+        if let Some(heartbeat_str) = lookup("KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL") {
             if let Ok(heartbeat) = heartbeat_str.parse::<u64>() {
                 config.mqtt.heartbeat_interval = Duration::from_secs(heartbeat);
             } else {

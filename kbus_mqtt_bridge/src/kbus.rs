@@ -102,7 +102,7 @@ pub async fn kbus_loop(
                 for i in diff_bits.iter_ones() {
                     // Create and send event for changed channel
                     let event = KBusEvent {
-                        channel: i as u16,
+                        channel: u16::try_from(i).context("K-Bus input index exceeds u16")?,
                         value: buffers[current][i],
                     };
                     info!(?event);

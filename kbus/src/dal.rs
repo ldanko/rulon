@@ -6,11 +6,7 @@
 //!
 //! The module also defines types for representing devices and application state.
 
-use std::{
-    collections::HashMap,
-    ffi::{CStr, CString, c_void},
-    mem,
-};
+use std::{ffi::CStr, ptr};
 
 use kbus_sys as ffi;
 
@@ -24,10 +20,12 @@ const MAX_DAL_DEVICES_COUNT: usize = 10;
 /// using [`DalResult`].
 macro_rules! dal_method {
     ($obj: ident . $method: ident ($($args: expr),*)) => {
-        match unsafe { (*$obj.ptr).$method.unwrap()($($args),*) }.into() {
-            DalResult::Success => Ok(()),
-            DalResult::Failure => Err(Error::DalError),
-            DalResult::NotUsed => Err(Error::Unimplemented),
+        {
+            let method = $obj.interface().$method.expect("validated DAL callback");
+            // SAFETY: The DAL table supplies the typed callback. The wrappers
+            // pass live buffers with matching sizes for synchronous calls.
+            let status = unsafe { method($($args),*) };
+            DalResult::from(status).into_result()
         }
     };
 }
@@ -69,20 +67,22 @@ pub enum ApplicationState {
 /// A safe wrapper around the DAL application interface.
 ///
 /// This type manages the lifecycle of the DAL, including initialization,
-/// device scanning, and device management. It also caches devices by name
-/// for easier lookup.
+/// device scanning, and device management.
 pub struct ApplicationDeviceInterface {
     ptr: *mut ffi::tApplicationDeviceInterface,
-
-    devices_by_name: HashMap<String, DeviceId>,
 }
 
-// SAFETY: The pointer is only ever dereferenced in methods of this type,
-// and we ensure that the device API is initialized correctly.
-// The ApplicationDeviceInterface is thread-local and not shared between threads.
+// SAFETY: The pointer refers to DAL's process-wide function table. Moving
+// the sole owner preserves exclusive access through the wrapper's &mut methods.
 unsafe impl Send for ApplicationDeviceInterface {}
 
 impl ApplicationDeviceInterface {
+    fn interface(&self) -> &ffi::tApplicationDeviceInterface {
+        // SAFETY: new validates the non-null DAL table. It stays valid
+        // through the final Exit call and the reference is tied to self.
+        unsafe { &*self.ptr }
+    }
+
     /// Creates a new DAL interface instance, initializes it,
     /// scans for available devices, and builds an internal device map.
     ///
@@ -90,42 +90,35 @@ impl ApplicationDeviceInterface {
     ///
     /// Returns an error if the initialization or scanning fails.
     pub(super) fn new() -> Result<ApplicationDeviceInterface> {
-        let ptr = unsafe {
-            let ptr = ffi::adi_GetApplicationInterface();
-
-            assert!(!ptr.is_null());
-            assert!((*ptr).Init.is_some());
-            assert!((*ptr).Exit.is_some());
-            assert!((*ptr).ScanDevices.is_some());
-            assert!((*ptr).GetDeviceList.is_some());
-            assert!((*ptr).OpenDevice.is_some());
-            assert!((*ptr).CloseDevice.is_some());
-            assert!((*ptr).WriteStart.is_some());
-            assert!((*ptr).WriteBit.is_some());
-            assert!((*ptr).WriteBool.is_some());
-            assert!((*ptr).WriteBytes.is_some());
-            assert!((*ptr).WriteEnd.is_some());
-            assert!((*ptr).ReadStart.is_some());
-            assert!((*ptr).ReadBit.is_some());
-            assert!((*ptr).ReadBool.is_some());
-            assert!((*ptr).ReadBytes.is_some());
-            assert!((*ptr).ReadEnd.is_some());
-            assert!((*ptr).ApplicationStateChanged.is_some());
-            assert!((*ptr).CallDeviceSpecificFunction.is_some());
-
-            ptr
-        };
-
-        let mut adi = ApplicationDeviceInterface {
-            ptr,
-            devices_by_name: HashMap::with_capacity(MAX_DAL_DEVICES_COUNT),
-        };
+        // SAFETY: This parameterless DAL entry point returns its function table.
+        let ptr = unsafe { ffi::adi_GetApplicationInterface() };
+        // SAFETY: DAL provides an initialized, aligned table for this ABI.
+        let interface = unsafe { ptr.as_ref() }.ok_or(Error::DalError)?;
+        if interface.Init.is_none()
+            || interface.Exit.is_none()
+            || interface.ScanDevices.is_none()
+            || interface.GetDeviceList.is_none()
+            || interface.OpenDevice.is_none()
+            || interface.CloseDevice.is_none()
+            || interface.GetIoSizes.is_none()
+            || interface.WriteStart.is_none()
+            || interface.WriteBit.is_none()
+            || interface.WriteBool.is_none()
+            || interface.WriteBytes.is_none()
+            || interface.WriteEnd.is_none()
+            || interface.ReadStart.is_none()
+            || interface.ReadBit.is_none()
+            || interface.ReadBool.is_none()
+            || interface.ReadBytes.is_none()
+            || interface.ReadEnd.is_none()
+            || interface.ApplicationStateChanged.is_none()
+            || interface.CallDeviceSpecificFunction.is_none()
+        {
+            return Err(Error::Unimplemented);
+        }
+        let mut adi = Self { ptr };
         adi.init()?;
         adi.scan_devices()?;
-        for device in adi.get_device_list()? {
-            adi.devices_by_name
-                .insert(device.name().into(), device.id());
-        }
         Ok(adi)
     }
 
@@ -157,26 +150,31 @@ impl ApplicationDeviceInterface {
     pub(super) fn get_device_list(&mut self) -> Result<Vec<DeviceInfo>> {
         let mut device_list = [ffi::tDeviceInfo {
             DeviceId: 0,
-            DeviceName: std::ptr::null(),
+            DeviceName: ptr::null(),
         }; MAX_DAL_DEVICES_COUNT];
         let mut devices_found = 0usize;
 
         dal_method!(self.GetDeviceList(
-            mem::size_of_val(&device_list) as usize,
+            device_list.len(),
             device_list.as_mut_ptr(),
             &mut devices_found
         ))?;
-        Ok(device_list
+        device_list
             .iter()
-            .take(devices_found as usize)
+            .take(devices_found)
             .map(|d| {
-                assert!(!d.DeviceName.is_null());
-                DeviceInfo {
-                    id: DeviceId(d.DeviceId),
-                    name: unsafe { CStr::from_ptr(d.DeviceName).to_string_lossy().into_owned() },
+                if d.DeviceName.is_null() {
+                    return Err(Error::DalError);
                 }
+                // SAFETY: DAL supplies a NUL-terminated device name valid until
+                // the next scan or shutdown. Copy it before either can occur.
+                let name = unsafe { CStr::from_ptr(d.DeviceName) };
+                Ok(DeviceInfo {
+                    id: DeviceId(d.DeviceId),
+                    name: name.to_string_lossy().into_owned(),
+                })
             })
-            .collect())
+            .collect()
     }
 
     /// Opens the specified device.
@@ -237,13 +235,8 @@ impl ApplicationDeviceInterface {
         offset: u32,
         data: &mut [u8],
     ) -> Result<()> {
-        dal_method!(self.WriteBytes(
-            device_id.0,
-            task_id,
-            offset,
-            data.len() as u32,
-            data.as_mut_ptr()
-        ))
+        let len = u32::try_from(data.len()).map_err(|_| Error::DalError)?;
+        dal_method!(self.WriteBytes(device_id.0, task_id, offset, len, data.as_mut_ptr()))
     }
 
     /// Ends the process data write operation.
@@ -286,13 +279,8 @@ impl ApplicationDeviceInterface {
         offset: u32,
         data: &mut [u8],
     ) -> Result<()> {
-        dal_method!(self.ReadBytes(
-            device_id.0,
-            task_id,
-            offset,
-            data.len() as u32,
-            data.as_mut_ptr()
-        ))
+        let len = u32::try_from(data.len()).map_err(|_| Error::DalError)?;
+        dal_method!(self.ReadBytes(device_id.0, task_id, offset, len, data.as_mut_ptr()))
     }
 
     /// Ends the process data read operation.
@@ -312,35 +300,16 @@ impl ApplicationDeviceInterface {
         dal_method!(self.ApplicationStateChanged(event))
     }
 
-    /// Invokes a device-specific function by its name.
-    ///
-    /// # Arguments
-    ///
-    /// * `fn_name` - Name of the function.
-    /// * `ret_val` - A pointer to store the result.
-    ///
-    /// # Note
-    ///
-    /// Additional arguments support is not implemented.
-    pub(super) unsafe fn call_device_specific_function(
-        &mut self,
-        fn_name: &str,
-        ret_val: *mut c_void,
-    ) -> Result<()> {
-        let fn_name = CString::new(fn_name.to_string())?;
-        dal_method!(self.CallDeviceSpecificFunction(fn_name.as_ptr(), ret_val))
-    }
-
-    /// Invokes a device-specific function and returns a simple value.
-    pub(super) unsafe fn call_device_specific_function_simple<T: Copy>(
-        &mut self,
-        fn_name: &str,
-    ) -> Result<T> {
-        let mut ret_val: mem::MaybeUninit<T> = mem::MaybeUninit::uninit();
-        unsafe {
-            self.call_device_specific_function(fn_name, ret_val.as_mut_ptr() as *mut c_void)?;
-            Ok(ret_val.assume_init())
-        }
+    /// Exchange process data through the DAL device-specific entry point.
+    pub(super) fn push(&mut self) -> Result<()> {
+        // FW32's libpackbus_Push takes no arguments and returns int32_t.
+        // Keep a failure result if the DAL leaves the return slot untouched.
+        let mut status = ffi::DAL_FAILURE;
+        dal_method!(self.CallDeviceSpecificFunction(
+            c"libpackbus_Push".as_ptr(),
+            ptr::from_mut(&mut status).cast()
+        ))?;
+        DalResult::from(status).into_result()
     }
 }
 

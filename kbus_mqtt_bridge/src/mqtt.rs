@@ -1,4 +1,5 @@
 use std::{
+    future,
     str::from_utf8,
     sync::{
         LazyLock, Mutex,
@@ -28,6 +29,10 @@ static MQTT_MESSAGES_RECEIVED: AtomicU64 = AtomicU64::new(0);
 static MQTT_MESSAGES_PROCESSED: AtomicU64 = AtomicU64::new(0);
 static MQTT_MESSAGES_REJECTED: AtomicU64 = AtomicU64::new(0);
 
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "The heartbeat reports an approximate percentage as f32, not exact byte counts"
+)]
 fn system_usage() -> Result<(f32, f32), sysinfo::Error> {
     let mut cached = SYSTEM.lock().unwrap();
     let system = match cached.as_mut() {
@@ -248,7 +253,7 @@ async fn mqtt_heartbeat_loop(
     // Only create heartbeat timer if interval is not zero
     if heartbeat_interval.is_zero() {
         info!("Heartbeat disabled (interval=0)");
-        return std::future::pending().await;
+        return future::pending().await;
     };
 
     info!("Heartbeat enabled with interval {:?}", heartbeat_interval);

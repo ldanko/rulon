@@ -4,13 +4,12 @@ use tempfile::tempdir;
 
 use super::*;
 
-// Helper functions for safely setting/removing environment variables in tests
-fn set_env_var(key: &str, value: &str) {
-    unsafe { env::set_var(key, value) }
-}
-
-fn remove_env_var(key: &str) {
-    unsafe { env::remove_var(key) }
+fn load(path: Option<PathBuf>, vars: &[(&str, &str)]) -> Result<Config, anyhow::Error> {
+    Config::load_with_env(path, |key| {
+        vars.iter()
+            .find(|(name, _)| *name == key)
+            .map(|(_, value)| (*value).to_owned())
+    })
 }
 
 #[test]
@@ -56,16 +55,19 @@ fn test_from_toml() {
 
 #[test]
 fn test_env_variables() {
-    // Setup
-    set_env_var("KBUS_BRIDGE_DEVICE_NAME", "env_device");
-    set_env_var("KBUS_BRIDGE_MQTT_HOST", "env.mqtt.com");
-    set_env_var("KBUS_BRIDGE_MQTT_PORT", "2345");
-    set_env_var("KBUS_BRIDGE_MQTT_USERNAME", "env_user");
-    set_env_var("KBUS_BRIDGE_MQTT_PASSWORD", "env_password");
-    set_env_var("KBUS_BRIDGE_MQTT_KEEPALIVE", "150");
-    set_env_var("KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL", "45");
-
-    let config = Config::load(None).unwrap();
+    let config = load(
+        None,
+        &[
+            ("KBUS_BRIDGE_DEVICE_NAME", "env_device"),
+            ("KBUS_BRIDGE_MQTT_HOST", "env.mqtt.com"),
+            ("KBUS_BRIDGE_MQTT_PORT", "2345"),
+            ("KBUS_BRIDGE_MQTT_USERNAME", "env_user"),
+            ("KBUS_BRIDGE_MQTT_PASSWORD", "env_password"),
+            ("KBUS_BRIDGE_MQTT_KEEPALIVE", "150"),
+            ("KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL", "45"),
+        ],
+    )
+    .unwrap();
     assert_eq!(config.device_name, "env_device");
     assert_eq!(config.mqtt.broker_host, "env.mqtt.com");
     assert_eq!(config.mqtt.broker_port, 2345);
@@ -73,15 +75,6 @@ fn test_env_variables() {
     assert_eq!(config.mqtt.password, Some("env_password".to_string()));
     assert_eq!(config.mqtt.keepalive, Duration::from_secs(150));
     assert_eq!(config.mqtt.heartbeat_interval, Duration::from_secs(45));
-
-    // Cleanup
-    remove_env_var("KBUS_BRIDGE_DEVICE_NAME");
-    remove_env_var("KBUS_BRIDGE_MQTT_HOST");
-    remove_env_var("KBUS_BRIDGE_MQTT_PORT");
-    remove_env_var("KBUS_BRIDGE_MQTT_USERNAME");
-    remove_env_var("KBUS_BRIDGE_MQTT_PASSWORD");
-    remove_env_var("KBUS_BRIDGE_MQTT_KEEPALIVE");
-    remove_env_var("KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL");
 }
 
 #[test]
@@ -117,13 +110,18 @@ fn test_load_precedence() {
 
     fs::write(&env_config_path, env_toml_content).unwrap();
 
-    // Set environment variables
-    set_env_var("KBUS_BRIDGE_CONFIG_FILE", env_config_path.to_str().unwrap());
-    set_env_var("KBUS_BRIDGE_MQTT_HOST", "env.mqtt.com");
-    set_env_var("KBUS_BRIDGE_MQTT_PORT", "2345");
+    let file = ("KBUS_BRIDGE_CONFIG_FILE", env_config_path.to_str().unwrap());
 
-    // Test 1: CLI arg takes precedence over env file
-    let config = Config::load(Some(config_path.clone())).unwrap();
+    // CLI path takes precedence over the file named in the environment.
+    let config = load(
+        Some(config_path),
+        &[
+            file,
+            ("KBUS_BRIDGE_MQTT_HOST", "env.mqtt.com"),
+            ("KBUS_BRIDGE_MQTT_PORT", "2345"),
+        ],
+    )
+    .unwrap();
 
     // Environment variables should override file config
     assert_eq!(config.device_name, "file_device"); // From CLI config file, not env file
@@ -133,41 +131,32 @@ fn test_load_precedence() {
     assert_eq!(config.mqtt.heartbeat_interval, Duration::from_secs(90)); // From CLI config file
 
     // Test 2: Env file used when no CLI arg is provided
-    remove_env_var("KBUS_BRIDGE_MQTT_HOST");
-    remove_env_var("KBUS_BRIDGE_MQTT_PORT");
-    set_env_var("KBUS_BRIDGE_MQTT_KEEPALIVE", "45");
-    set_env_var("KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL", "75");
-
-    let config2 = Config::load(None).unwrap();
+    let config2 = load(
+        None,
+        &[
+            file,
+            ("KBUS_BRIDGE_MQTT_KEEPALIVE", "45"),
+            ("KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL", "75"),
+        ],
+    )
+    .unwrap();
     assert_eq!(config2.device_name, "env_file_device"); // From env file
     assert_eq!(config2.mqtt.broker_host, "env_file.mqtt.org"); // From env file
     assert_eq!(config2.mqtt.broker_port, 7777); // From env file
     assert_eq!(config2.mqtt.keepalive, Duration::from_secs(45)); // Overridden by env var
     assert_eq!(config2.mqtt.heartbeat_interval, Duration::from_secs(75)); // Overridden by env var
-
-    // Cleanup
-    remove_env_var("KBUS_BRIDGE_CONFIG_FILE");
-    remove_env_var("KBUS_BRIDGE_MQTT_KEEPALIVE");
-    remove_env_var("KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL");
 }
 
 #[test]
 fn test_invalid_env_values() {
-    set_env_var("KBUS_BRIDGE_MQTT_PORT", "not_a_number");
-    let result = Config::load(None);
-    assert!(result.is_err());
-
-    remove_env_var("KBUS_BRIDGE_MQTT_PORT");
-    set_env_var("KBUS_BRIDGE_MQTT_KEEPALIVE", "invalid");
-    let result = Config::load(None);
-    assert!(result.is_err());
-
-    remove_env_var("KBUS_BRIDGE_MQTT_KEEPALIVE");
-    set_env_var("KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL", "invalid");
-    let result = Config::load(None);
-    assert!(result.is_err());
-
-    remove_env_var("KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL");
+    for key in [
+        "KBUS_BRIDGE_MQTT_PORT",
+        "KBUS_BRIDGE_MQTT_KEEPALIVE",
+        "KBUS_BRIDGE_MQTT_HEARTBEAT_INTERVAL",
+    ] {
+        let error = load(None, &[(key, "invalid")]).unwrap_err();
+        assert!(error.to_string().contains(key), "{key}: {error}");
+    }
 }
 
 #[test]

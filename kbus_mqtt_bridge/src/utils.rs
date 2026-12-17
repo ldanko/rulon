@@ -59,15 +59,11 @@ pub const KBUS_MAINPRIO: i32 = 40;
 /// May return an `io::Error` if the scheduler cannot be configured. Common error cases include:
 /// * Permission denied (EPERM) - The calling process lacks the required privileges
 /// * Invalid argument (EINVAL) - The specified policy or priority value is invalid
-///
-/// # Safety
-///
-/// This function contains unsafe code to interface with the Linux scheduler API.
-/// It requires appropriate permissions to set real-time priorities.
 pub fn configure_scheduler(policy: SchedPolicy, priority: i32) -> Result<(), io::Error> {
     let s_param = libc::sched_param {
         sched_priority: priority,
     };
+    // SAFETY: The initialized parameter remains readable for the synchronous call.
     if unsafe { libc::sched_setscheduler(0, policy as i32, &s_param) } == -1 {
         Err(io::Error::last_os_error())
     } else {

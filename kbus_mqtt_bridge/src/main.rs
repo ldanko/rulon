@@ -9,9 +9,10 @@ use kbus_mqtt_bridge::{
 };
 use pnet::datalink;
 use rumqttc::{LastWill, MqttOptions, QoS};
-use tokio::signal;
+use tokio::{signal, sync::mpsc::unbounded_channel, task};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
+use tracing_subscriber::{EnvFilter, fmt};
 
 fn print_help() {
     println!("KBUS MQTT Bridge");
@@ -65,10 +66,10 @@ async fn app(config: Config) -> Result<(), anyhow::Error> {
         mqtt_options.set_credentials(username, password);
     }
 
-    let (input_tx, input_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (kbus_output_tx, kbus_output_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (input_tx, input_rx) = unbounded_channel();
+    let (kbus_output_tx, kbus_output_rx) = unbounded_channel();
 
-    let kbus_task_handle = tokio::task::spawn(kbus_task(
+    let kbus_task_handle = task::spawn(kbus_task(
         input_tx,
         kbus_output_rx,
         cancellation_token.clone(),
@@ -111,15 +112,8 @@ async fn app(config: Config) -> Result<(), anyhow::Error> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
-    if env::var("RUST_LOG").is_err() {
-        let rust_log = "info,kbus_mqtt_bridge=info";
-        // SAFETY: set_var is called during app initialization when no other
-        //         threads are running yet. This assumes tokio runtime doesn't
-        //         access environment variables during initialization.
-        unsafe { env::set_var("RUST_LOG", rust_log) };
-    }
-
-    tracing_subscriber::fmt::init();
+    let filter = env::var("RUST_LOG").unwrap_or_else(|_| "info,kbus_mqtt_bridge=info".into());
+    fmt().with_env_filter(EnvFilter::new(filter)).init();
 
     let args: Vec<String> = env::args().collect();
 
