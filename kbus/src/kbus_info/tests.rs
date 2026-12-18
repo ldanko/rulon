@@ -42,7 +42,6 @@ fn bus_fault_preserves_diagnostics_before_using_count() {
 
 fn input(offset: u16) -> Terminal {
     Terminal {
-        channels: 2,
         input_offset: offset,
         input_size: 2,
         output_offset: 0,
@@ -69,9 +68,8 @@ fn rejects_inconsistent_counts(
 }
 
 #[test]
-fn preserves_physical_order_channel_count_and_bit_offsets() {
+fn preserves_physical_order_and_bit_offsets() {
     let mixed = Terminal {
-        channels: 4,
         input_offset: 2,
         input_size: 32,
         output_offset: 7,
@@ -83,13 +81,11 @@ fn preserves_physical_order_channel_count_and_bit_offsets() {
         &[
             Module {
                 type_code: 0x1234,
-                channel_count: 4,
                 inputs: ProcessRegion::new(2, 32),
                 outputs: ProcessRegion::new(7, 16),
             },
             Module {
                 type_code: 0x8201,
-                channel_count: 2,
                 inputs: ProcessRegion::new(0, 2),
                 outputs: ProcessRegion::default(),
             },

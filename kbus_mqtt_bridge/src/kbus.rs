@@ -52,13 +52,11 @@ fn simulated_bus() -> anyhow::Result<(KBus, Controller)> {
     let rail = Rail::from_modules([
         Module {
             type_code: 0,
-            channel_count: INPUT_SIZE.try_into()?,
             inputs: ProcessRegion::new(0, INPUT_SIZE),
             outputs: ProcessRegion::default(),
         },
         Module {
             type_code: 0,
-            channel_count: OUTPUT_SIZE.try_into()?,
             inputs: ProcessRegion::default(),
             outputs: ProcessRegion::new(0, OUTPUT_SIZE),
         },

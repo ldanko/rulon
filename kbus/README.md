@@ -11,8 +11,8 @@ triggering bus cycles.
 ## Hardware
 
 The default `hardware` feature provides `KBus::new()`. Opening the device
-queries WAGO's K-Bus information service for module types, channel counts
-and bit ranges. Each open starts with a zeroed local process image.
+queries WAGO's K-Bus information service for module types and bit ranges.
+Each open starts with a zeroed local process image.
 Stage desired outputs with `bus.outputs_mut()` or `bus.module_mut(index)`.
 Call `bus.trigger_bus_cycle()` to transfer outputs and sample inputs, then
 read the snapshot with `bus.inputs()` or `bus.module(index)`.

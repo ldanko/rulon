@@ -9,7 +9,6 @@ use crate::{ImageError, Module, ProcessRegion};
 fn rail() -> Rail {
     Rail::from_modules([Module {
         type_code: 0,
-        channel_count: 16,
         inputs: ProcessRegion::new(2, 8),
         outputs: ProcessRegion::new(2, 8),
     }])

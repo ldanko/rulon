@@ -25,8 +25,6 @@ impl ProcessRegion {
 pub struct Module {
     /// Terminal type code reported by the bus.
     pub type_code: u16,
-    /// Reported channel count, independent of process data width.
-    pub channel_count: u8,
     /// Region in the input image.
     pub inputs: ProcessRegion,
     /// Region in the output image.
@@ -37,7 +35,6 @@ impl fmt::Debug for Module {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Module")
             .field("type_code", &format_args!("{:#06X}", self.type_code))
-            .field("channel_count", &self.channel_count)
             .field("inputs", &self.inputs)
             .field("outputs", &self.outputs)
             .finish()

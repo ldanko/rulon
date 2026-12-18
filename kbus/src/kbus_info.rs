@@ -113,8 +113,6 @@ impl<'a> KBusInfo<'a> {
             .into_iter()
             .take(count)
             .map(|record| Terminal {
-                channels: u8::try_from(record.AdditionalInfo.ChannelCount())
-                    .expect("WAGO ChannelCount occupies five bits"),
                 input_offset: record.OffsetInput_bits,
                 input_size: record.SizeInput_bits,
                 output_offset: record.OffsetOutput_bits,
@@ -165,7 +163,6 @@ impl Status {
 }
 
 struct Terminal {
-    channels: u8,
     input_offset: u16,
     input_size: u16,
     output_offset: u16,
@@ -195,7 +192,6 @@ fn build_rail(
         .zip(terminals)
         .map(|(&type_code, terminal)| Module {
             type_code,
-            channel_count: terminal.channels,
             inputs: ProcessRegion::new(terminal.input_offset.into(), terminal.input_size.into()),
             outputs: ProcessRegion::new(terminal.output_offset.into(), terminal.output_size.into()),
         })

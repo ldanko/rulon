@@ -33,13 +33,11 @@ fn range(region: ProcessRegion) -> Range<usize> {
 /// let rail = Rail::from_modules([
 ///     Module {
 ///         type_code: 0x8202,
-///         channel_count: 2,
 ///         inputs: ProcessRegion::default(),
 ///         outputs: ProcessRegion::new(0, 2),
 ///     },
 ///     Module {
 ///         type_code: 0x8802,
-///         channel_count: 8,
 ///         inputs: ProcessRegion::default(),
 ///         outputs: ProcessRegion::new(2, 8),
 ///     },

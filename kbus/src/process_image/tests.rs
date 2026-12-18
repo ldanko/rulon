@@ -4,11 +4,9 @@ use rstest::{fixture, rstest};
 
 use super::*;
 
-#[track_caller]
 fn output(offset: usize, bits: usize) -> Module {
     Module {
         type_code: 0x8002,
-        channel_count: u8::try_from(bits).unwrap(),
         inputs: ProcessRegion::default(),
         outputs: ProcessRegion::new(offset, bits),
     }
@@ -54,7 +52,6 @@ fn input_views_follow_reported_offsets(#[case] start: usize, #[case] absolute_bi
     let inputs = [ProcessRegion::new(0, 2), ProcessRegion::new(start, 8)];
     let modules = inputs.map(|region| Module {
         type_code: 0x8001,
-        channel_count: u8::try_from(region.size_bits).unwrap(),
         inputs: region,
         outputs: ProcessRegion::default(),
     });
@@ -106,7 +103,6 @@ fn layout_preserves_physical_order_and_independent_directions() {
     // WAGO 750-1506 channel layout. The type code is a test placeholder.
     let mixed = Module {
         type_code: 0,
-        channel_count: 16,
         inputs: ProcessRegion::new(16, 8),
         outputs: ProcessRegion::new(16, 8),
     };
@@ -169,7 +165,6 @@ fn home_rail_maps_office_channels() {
             let region = ProcessRegion::new(index * 8, usize::from(count));
             modules.push(Module {
                 type_code: 0x8000 | (u16::from(count) << 8) | if input { 1 } else { 2 },
-                channel_count: count,
                 inputs: if input {
                     region
                 } else {
