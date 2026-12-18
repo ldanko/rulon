@@ -69,3 +69,9 @@ target selection for the duration of the command.
 | `task test` | Host library and bridge tests with simulation |
 | `task fmt` | Format all packages with installed nightly rustfmt |
 | `task deploy` | Build and copy the ARM release to the admin home directory without restarting the bridge |
+
+## Disclaimer
+
+This is an independent open-source project and is not affiliated with,
+endorsed by, or sponsored by WAGO GmbH & Co. KG. All trademarks belong
+to their respective owners.

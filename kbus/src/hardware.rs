@@ -1,10 +1,11 @@
 use std::fmt;
 
 use crate::{
-    KBus, ProcessImage, Rail,
+    KBus, ProcessImage,
     dal::{ApplicationDeviceInterface, ApplicationState, DeviceId},
     error::{Error, Result},
     kbus::Backend,
+    kbus_info::KBusInfo,
 };
 
 /// A writer handle for process data.
@@ -153,25 +154,30 @@ impl KBus {
         }
     }
 
-    /// Creates a new instance of [`KBus`] by scanning for a device named `"libpackbus"`.
+    /// Open `libpackbus` and discover the current rail using WAGO's default layout.
+    /// This does not change application state or write the local image to the bus.
     ///
     /// # Errors
     ///
     /// - [`Error::DeviceNotFound`] if the bus is absent.
     /// - [`Error::DalError`] if initialization, discovery or opening fails.
     /// - [`Error::Unimplemented`] if the provider lacks a required operation.
+    /// - [`Error::Discovery`] or [`Error::BusFault`] if metadata cannot be read.
+    /// - [`Error::ModuleCount`] or [`Error::Image`] for an inconsistent layout.
     pub fn new() -> Result<KBus> {
         let mut adi = ApplicationDeviceInterface::new()?;
         for device in adi.get_device_list()? {
             if device.name() == "libpackbus" {
                 adi.open_device(device.id())?;
+                // Own the open device before discovery so errors close it as well.
+                let mut hardware = Hardware {
+                    adi,
+                    id: device.id(),
+                };
+                let rail = KBusInfo::new(&mut hardware)?.read_rail()?;
                 return Ok(KBus {
-                    backend: Backend::Hardware(Hardware {
-                        adi,
-                        id: device.id(),
-                    }),
-                    // Hardware uses DAL sessions until rail discovery is integrated.
-                    image: ProcessImage::new(Rail::from_modules([]).expect("empty rail is valid")),
+                    backend: Backend::Hardware(hardware),
+                    image: ProcessImage::new(rail),
                 });
             }
         }

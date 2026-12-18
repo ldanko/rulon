@@ -6,7 +6,6 @@ use std::result;
 use kbus_sys as ffi;
 use thiserror::Error;
 
-#[cfg(feature = "simulated")]
 use crate::ImageError;
 
 #[cfg(feature = "hardware")]
@@ -47,10 +46,40 @@ impl DalResult {
 /// Errors reported by K-Bus operations.
 #[derive(Debug, Error)]
 pub enum Error {
-    /// The requested bit lies outside the simulated rail.
-    #[cfg(feature = "simulated")]
+    /// An invalid module layout or process image address.
     #[error(transparent)]
     Image(#[from] ImageError),
+    /// A WAGO information request failed during discovery.
+    #[cfg(feature = "hardware")]
+    #[error("K-Bus information request {operation} failed with status {status}")]
+    Discovery {
+        /// Name of the failed WAGO operation.
+        operation: &'static str,
+        /// Native return code.
+        status: i32,
+    },
+    /// The bus reported a fault during discovery.
+    #[cfg(any(feature = "hardware", test))]
+    #[error("K-Bus fault {code} at position {position} (argument {argument})")]
+    BusFault {
+        /// WAGO error code.
+        code: u16,
+        /// Error-specific argument.
+        argument: u16,
+        /// Position reported by WAGO.
+        position: u16,
+    },
+    /// Discovery returned inconsistent or out-of-range module counts.
+    #[cfg(any(feature = "hardware", test))]
+    #[error("expected {expected} K-Bus modules, got {actual} from {source_name}")]
+    ModuleCount {
+        /// Module count or maximum capacity.
+        expected: usize,
+        /// Count reported by the provider.
+        actual: usize,
+        /// Source of the unexpected count.
+        source_name: &'static str,
+    },
     /// A panic interrupted device access. Create a fresh simulation.
     #[cfg(feature = "simulated")]
     #[error("simulated K-Bus state is poisoned")]

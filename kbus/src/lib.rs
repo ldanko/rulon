@@ -1,14 +1,13 @@
-//! # kbus Library
+//! # WAGO K-Bus
 //!
-//! The **kbus** crate provides a high-level Rust API for interfacing with the K-Bus on
-//! WAGO devices. The hardware build uses the WAGO Device Abstraction Layer
-//! (DAL) via `kbus-sys`. Enable `simulated` for an independent in-memory bus.
+//! [`KBus`] discovers connected modules, reads inputs, writes outputs and
+//! drives bus cycles on WAGO controllers. The default `hardware` feature
+//! uses the WAGO Device Abstraction Layer (DAL) through `kbus-sys`.
 //!
-//! The main entry point to interact with the bus is the [`KBus`] type. For error handling,
-//! refer to the [`Error`] type.
+//! [`Rail`] describes the module layout. [`ProcessImage`] provides local,
+//! bounds-checked access to its bit ranges. Bus operations report [`Error`].
 //!
-//! [`ProcessImage`] provides local, bounds-checked access to a [`Rail`]'s
-//! process data independently of the selected bus implementation.
+//! For tests without a controller, enable the optional `simulated` feature.
 
 #[cfg(not(any(feature = "hardware", feature = "simulated")))]
 compile_error!("Enable at least one K-Bus feature: hardware or simulated");
@@ -20,6 +19,8 @@ mod error;
 mod hardware;
 #[cfg(any(feature = "hardware", feature = "simulated"))]
 mod kbus;
+#[cfg(any(feature = "hardware", test))]
+mod kbus_info;
 mod module;
 mod process_data;
 mod process_image;

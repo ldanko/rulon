@@ -15,10 +15,17 @@ pub(crate) enum Backend {
     Simulated(Simulation),
 }
 
-/// A single bus and its local process image. Dropping a hardware bus closes it.
+/// A handle to the WAGO K-Bus and its local process image.
 ///
-/// The simulator uses the supplied rail. Hardware still uses direct DAL
-/// reader and writer sessions and exposes an empty local image.
+/// With the default `hardware` feature, `KBus::new()` opens the device and
+/// discovers the modules in physical order. Use `writer()` to prepare outputs,
+/// [`Self::trigger_bus_cycle`] to exchange data and `reader()` to read inputs.
+/// Hardware cycles do not yet synchronize the local image. Dropping the
+/// handle closes the device.
+///
+/// The optional `simulated` feature provides `KBus::simulated(rail)` for
+/// testing. Each simulated cycle synchronizes the local image with the
+/// controller.
 #[derive(Debug)]
 pub struct KBus {
     pub(crate) image: ProcessImage,
@@ -26,22 +33,22 @@ pub struct KBus {
 }
 
 impl KBus {
-    /// Local image layout. Empty for direct DAL sessions.
+    /// Physical layout discovered on open or supplied to the simulator.
     pub fn rail(&self) -> &Rail {
         self.image.rail()
     }
 
-    /// Inputs sampled at the last cycle, addressed from bit zero.
+    /// Local input image, addressed from bit zero. Use `reader()` on hardware.
     pub fn inputs(&self) -> ProcessData<'_> {
         self.image.inputs()
     }
 
-    /// Local output requests, including changes pending the next cycle.
+    /// Local output requests. Hardware writes through `writer()` bypass this image.
     pub fn outputs(&self) -> ProcessData<'_> {
         self.image.outputs()
     }
 
-    /// Stage output changes for the next cycle.
+    /// Modify the local output image. Use `writer()` for physical outputs.
     pub fn outputs_mut(&mut self) -> ProcessDataMut<'_> {
         self.image.outputs_mut()
     }
@@ -64,7 +71,8 @@ impl KBus {
         self.image.module_mut(index)
     }
 
-    /// Exchange outputs and sample inputs for one cycle.
+    /// Run one bus cycle. On hardware, DAL exchanges the prepared outputs
+    /// and samples inputs for the next read session.
     /// In simulation, only the last write to each output is transferred.
     ///
     /// # Errors

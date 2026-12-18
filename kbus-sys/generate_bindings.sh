@@ -19,11 +19,14 @@ read -r -a target_flags <<< "$CFLAGS_armv7_unknown_linux_gnueabihf"
 output=$(mktemp src/bindings.rs.XXXXXX)
 trap 'rm -f "$output"' EXIT
 bindgen wrapper.h \
+  --no-doc-comments \
+  --blocklist-file '.*/(inttypes|assert)\.h' \
   --output "$output" \
   -- \
   --target="armv7-unknown-linux-gnueabihf" \
   "${target_flags[@]}" \
-  -I"$PTXPROJ_PATH/platform-wago-pfcXXX/sysroot-target/usr/include"
+  -I"$PTXPROJ_PATH/platform-wago-pfcXXX/sysroot-target/usr/include" \
+  -I"$PTXPROJ_PATH/platform-wago-pfcXXX/sysroot-target/usr/include/OsLinux"
 chmod 644 "$output"
 mv "$output" src/bindings.rs
 

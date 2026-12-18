@@ -43,6 +43,10 @@ pull request on the GitHub repository.
 
 ## Disclaimer
 
+This is an independent open-source project and is not affiliated with,
+endorsed by, or sponsored by WAGO GmbH & Co. KG. All trademarks belong
+to their respective owners.
+
 kbus-sys provides only the raw FFI bindings. It is the user's responsibility
 to build safe abstractions on top of these bindings and to comply with all
 licensing requirements of the original WAGO DAL.

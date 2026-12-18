@@ -111,3 +111,9 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 - [WAGO PFC Firmware SDK](https://github.com/WAGO/pfc-firmware-sdk-G2)
 - [WAGO PFC HowTos](https://github.com/WAGO/pfc-howtos)
+
+## Disclaimer
+
+This is an independent open-source project and is not affiliated with,
+endorsed by, or sponsored by WAGO GmbH & Co. KG. All trademarks belong
+to their respective owners.
