@@ -9,7 +9,6 @@ The packages keep their own versions and share one Cargo.lock.
 | --- | --- |
 | [kbus_mqtt_bridge](kbus_mqtt_bridge/) | MQTT bridge and its configuration and startup script |
 | [kbus](kbus/) | High-level K-Bus interface for the selected target |
-| [kbus-mock](kbus-mock/) | Legacy standalone mock with global state |
 | [kbus-sys](kbus-sys/) | WAGO DAL bindings for hardware builds |
 
 ## Host
@@ -28,7 +27,7 @@ The bridge selects the `simulated` feature of `kbus` on the host. The
 library itself defaults to `hardware`. To test all host packages, run
 `cargo test --workspace --exclude kbus-sys --no-default-features --features kbus/simulated,mock-kbus`.
 
-The mock replaces K-Bus only. Running the bridge still uses real MQTT.
+The host build simulates only K-Bus. Running the bridge still uses real MQTT.
 Use an isolated broker for testing.
 
 ## PFC200 G2 FW32

@@ -39,9 +39,9 @@ For reference, the source repositories are:
 The `simulated` feature provides `KBus::simulated(rail)` and `Controller`.
 Enable it alongside `hardware` or on its own. At least one feature is required.
 
-Each simulation has its own bus and controller. The controller replaces the
-global input and output helpers from `kbus-mock`. Each bus cycle transfers
-the requested outputs and samples the controller's inputs. Use
+Each simulation has its own bus and controller. Use the controller to set
+inputs and inspect outputs. Each bus cycle transfers the requested outputs
+and samples the controller's inputs. Use
 `bus.on_cycle(...)` to observe each completed cycle, including short pulses.
 
 From the workspace root, test simulation on the host with

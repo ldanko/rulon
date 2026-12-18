@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["kbus-sys", "kbus", "kbus-mock", "kbus_mqtt_bridge"]
+members = ["kbus-sys", "kbus", "kbus_mqtt_bridge"]
 default-members = ["kbus_mqtt_bridge"]
 
 [workspace.lints.rust]

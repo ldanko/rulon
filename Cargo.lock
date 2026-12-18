@@ -359,14 +359,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kbus-mock"
-version = "0.1.0"
-dependencies = [
- "bitvec",
- "thiserror",
-]
-
-[[package]]
 name = "kbus-sys"
 version = "0.1.0"
 
