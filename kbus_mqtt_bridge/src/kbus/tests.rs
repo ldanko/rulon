@@ -10,7 +10,7 @@ async fn test_kbus_event_processing() {
     let (mut bus, controller) = simulated_bus().unwrap();
     let (observed_tx, mut observed_rx) = unbounded_channel();
     bus.on_cycle(move |image| {
-        if image.outputs().read_bit(89).unwrap() {
+        if image.outputs()[89] {
             observed_tx.send(()).unwrap();
         }
     })

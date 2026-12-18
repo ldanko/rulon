@@ -102,13 +102,9 @@ impl ApplicationDeviceInterface {
             || interface.CloseDevice.is_none()
             || interface.GetIoSizes.is_none()
             || interface.WriteStart.is_none()
-            || interface.WriteBit.is_none()
-            || interface.WriteBool.is_none()
             || interface.WriteBytes.is_none()
             || interface.WriteEnd.is_none()
             || interface.ReadStart.is_none()
-            || interface.ReadBit.is_none()
-            || interface.ReadBool.is_none()
             || interface.ReadBytes.is_none()
             || interface.ReadEnd.is_none()
             || interface.ApplicationStateChanged.is_none()
@@ -205,28 +201,6 @@ impl ApplicationDeviceInterface {
         dal_method!(self.WriteStart(device_id.0, task_id))
     }
 
-    /// Writes a single bit at the given offset.
-    pub(super) fn write_bit(
-        &mut self,
-        device_id: DeviceId,
-        task_id: u32,
-        bit_offset: u32,
-        data: &mut u8,
-    ) -> Result<()> {
-        dal_method!(self.WriteBit(device_id.0, task_id, bit_offset, data))
-    }
-
-    /// Writes a boolean value at the given offset.
-    pub(super) fn write_bool(
-        &mut self,
-        device_id: DeviceId,
-        task_id: u32,
-        bit_offset: u32,
-        value: bool,
-    ) -> Result<()> {
-        dal_method!(self.WriteBool(device_id.0, task_id, bit_offset, value))
-    }
-
     /// Writes a sequence of bytes starting at the specified offset.
     pub(super) fn write_bytes(
         &mut self,
@@ -247,28 +221,6 @@ impl ApplicationDeviceInterface {
     /// Starts the process data read operation.
     pub(super) fn read_start(&mut self, device_id: DeviceId, task_id: u32) -> Result<()> {
         dal_method!(self.ReadStart(device_id.0, task_id))
-    }
-
-    /// Reads a single bit from the specified offset.
-    pub(super) fn read_bit(
-        &mut self,
-        device_id: DeviceId,
-        task_id: u32,
-        bit_offset: u32,
-        data: &mut u8,
-    ) -> Result<()> {
-        dal_method!(self.ReadBit(device_id.0, task_id, bit_offset, data))
-    }
-
-    /// Reads a boolean value from the specified offset.
-    pub(super) fn read_bool(
-        &mut self,
-        device_id: DeviceId,
-        task_id: u32,
-        bit_offset: u32,
-        value: &mut bool,
-    ) -> Result<()> {
-        dal_method!(self.ReadBool(device_id.0, task_id, bit_offset, value))
     }
 
     /// Reads a sequence of bytes from the device starting at the specified offset.

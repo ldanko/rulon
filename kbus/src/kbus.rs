@@ -3,7 +3,7 @@ use crate::hardware::Hardware;
 #[cfg(feature = "simulated")]
 use crate::simulation::Simulation;
 use crate::{
-    ImageError, ModuleView, ModuleViewMut, ProcessData, ProcessDataMut, ProcessImage, Rail,
+    ImageError, ModuleView, ModuleViewMut, ProcessData, ProcessImage, Rail,
     error::Result as BusResult,
 };
 
@@ -18,10 +18,10 @@ pub(crate) enum Backend {
 /// A handle to the WAGO K-Bus and its local process image.
 ///
 /// With the default `hardware` feature, `KBus::new()` opens the device and
-/// discovers the modules in physical order. Use `writer()` to prepare outputs,
-/// [`Self::trigger_bus_cycle`] to exchange data and `reader()` to read inputs.
-/// Hardware cycles do not yet synchronize the local image. Dropping the
-/// handle closes the device.
+/// discovers the modules in physical order. Each open starts with zeroed
+/// inputs and outputs. Stage outputs with [`Self::outputs_mut`] and call
+/// [`Self::trigger_bus_cycle`] to exchange data. Dropping the handle
+/// closes the device.
 ///
 /// The optional `simulated` feature provides `KBus::simulated(rail)` for
 /// testing. Each simulated cycle synchronizes the local image with the
@@ -38,18 +38,18 @@ impl KBus {
         self.image.rail()
     }
 
-    /// Local input image, addressed from bit zero. Use `reader()` on hardware.
-    pub fn inputs(&self) -> ProcessData<'_> {
+    /// Local input image, addressed from bit zero.
+    pub fn inputs(&self) -> &ProcessData {
         self.image.inputs()
     }
 
-    /// Local output requests. Hardware writes through `writer()` bypass this image.
-    pub fn outputs(&self) -> ProcessData<'_> {
+    /// Local output requests. These do not confirm physical actuation.
+    pub fn outputs(&self) -> &ProcessData {
         self.image.outputs()
     }
 
-    /// Modify the local output image. Use `writer()` for physical outputs.
-    pub fn outputs_mut(&mut self) -> ProcessDataMut<'_> {
+    /// Modify the local output image. Changes take effect on the next cycle.
+    pub fn outputs_mut(&mut self) -> &mut ProcessData {
         self.image.outputs_mut()
     }
 
@@ -71,17 +71,24 @@ impl KBus {
         self.image.module_mut(index)
     }
 
-    /// Run one bus cycle. On hardware, DAL exchanges the prepared outputs
-    /// and samples inputs for the next read session.
-    /// In simulation, only the last write to each output is transferred.
+    /// Exchange desired outputs and sample inputs once.
+    ///
+    /// Hardware writes the entire output image on the first cycle, after
+    /// application state changes and whenever the desired bytes change.
+    /// Push and input sampling run even with unchanged outputs.
     ///
     /// # Errors
     ///
-    /// Returns a device error on DAL failure or a poisoned simulation lock.
+    /// Hardware returns `Error::DalError` on failure or `Error::Unimplemented`
+    /// if a required operation is unavailable.
+    /// Write or Push failure forces a full write on the next explicit cycle.
+    /// A read failure leaves outputs transferred. All failures preserve the
+    /// last complete input sample. The caller decides whether to continue.
+    /// Simulation reports a poisoned controller lock.
     pub fn trigger_bus_cycle(&mut self) -> BusResult<()> {
         match &mut self.backend {
             #[cfg(feature = "hardware")]
-            Backend::Hardware(device) => device.cycle(),
+            Backend::Hardware(device) => device.cycle(&mut self.image),
             #[cfg(feature = "simulated")]
             Backend::Simulated(simulation) => simulation.cycle(&mut self.image),
         }

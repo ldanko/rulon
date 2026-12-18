@@ -21,25 +21,21 @@ fn cycle_exchanges_independent_images(rail: Rail) {
     let (mut bus, controller) = KBus::simulated(rail.clone());
     assert_eq!(bus.rail(), &rail);
     controller.set_input_bit(2, true).unwrap();
-    bus.module_mut(0)
-        .unwrap()
-        .outputs_mut()
-        .write_bit(7, true)
-        .unwrap();
-    assert!(bus.outputs().read_bit(9).unwrap());
+    bus.module_mut(0).unwrap().outputs_mut().set(7, true);
+    assert!(bus.outputs()[9]);
     assert!(!controller.get_output_bit(9).unwrap());
-    assert!(!bus.inputs().read_bit(2).unwrap());
+    assert!(!bus.inputs()[2]);
 
     bus.trigger_bus_cycle().unwrap();
-    assert!(bus.module(0).unwrap().inputs().read_bit(0).unwrap());
+    assert!(bus.module(0).unwrap().inputs()[0]);
     assert!(controller.get_output_bit(9).unwrap());
     assert!(!controller.get_output_bit(2).unwrap());
-    assert!(!bus.inputs().read_bit(9).unwrap());
+    assert!(!bus.inputs()[9]);
 
     controller.set_input_bit(2, false).unwrap();
-    assert!(bus.inputs().read_bit(2).unwrap());
+    assert!(bus.inputs()[2]);
     bus.trigger_bus_cycle().unwrap();
-    assert!(!bus.inputs().read_bit(2).unwrap());
+    assert!(!bus.inputs()[2]);
     assert!(controller.get_output_bit(9).unwrap());
 }
 
@@ -50,18 +46,18 @@ fn observer_samples_every_cycle(rail: Rail, #[case] separate: bool, #[case] expe
     let (mut bus, controller) = KBus::simulated(rail);
     let (tx, rx) = mpsc::channel();
     bus.on_cycle(move |image| {
-        let value = image.outputs().read_bit(2).unwrap();
+        let value = image.outputs()[2];
         assert_eq!(controller.get_output_bit(2).unwrap(), value);
         tx.send(value).unwrap();
     })
     .unwrap();
 
     bus.trigger_bus_cycle().unwrap();
-    bus.outputs_mut().write_bit(2, true).unwrap();
+    bus.outputs_mut().set(2, true);
     if separate {
         bus.trigger_bus_cycle().unwrap();
     }
-    bus.outputs_mut().write_bit(2, false).unwrap();
+    bus.outputs_mut().set(2, false);
     bus.trigger_bus_cycle().unwrap();
     assert_eq!(rx.try_iter().collect::<Vec<_>>(), expected);
 }
@@ -71,14 +67,12 @@ fn observer_can_prepare_the_next_input(rail: Rail) {
     let (mut bus, controller) = KBus::simulated(rail);
     controller.set_input_bit(2, true).unwrap();
     bus.on_cycle(move |image| {
-        controller
-            .set_input_bit(2, !image.inputs().read_bit(2).unwrap())
-            .unwrap();
+        controller.set_input_bit(2, !image.inputs()[2]).unwrap();
     })
     .unwrap();
     for expected in [true, false, true] {
         bus.trigger_bus_cycle().unwrap();
-        assert_eq!(bus.inputs().read_bit(2).unwrap(), expected);
+        assert_eq!(bus.inputs()[2], expected);
     }
 }
 
@@ -88,25 +82,25 @@ fn identical_rails_have_independent_state(rail: Rail) {
     let (mut second, second_device) = KBus::simulated(rail);
     first_device.set_input_bit(2, true).unwrap();
     second_device.set_input_bit(2, false).unwrap();
-    first.outputs_mut().write_bit(2, true).unwrap();
+    first.outputs_mut().set(2, true);
     let task = thread::spawn(move || {
         first.trigger_bus_cycle().unwrap();
-        assert!(first.inputs().read_bit(2).unwrap());
+        assert!(first.inputs()[2]);
     });
     second.trigger_bus_cycle().unwrap();
     task.join().unwrap();
-    assert!(!second.inputs().read_bit(2).unwrap());
+    assert!(!second.inputs()[2]);
     assert!(!second_device.get_output_bit(2).unwrap());
     assert!(first_device.get_output_bit(2).unwrap());
 }
 
 #[cfg(feature = "hardware")]
 #[rstest]
-fn simulated_bus_rejects_dal_sessions(rail: Rail) {
+fn simulated_bus_rejects_hardware_state_changes(rail: Rail) {
     let (mut bus, _) = KBus::simulated(rail);
     assert_matches!(bus.start(), Err(Error::Unimplemented));
-    assert_matches!(bus.reader(), Err(Error::Unimplemented));
-    assert_matches!(bus.writer(), Err(Error::Unimplemented));
+    assert_matches!(bus.stop(), Err(Error::Unimplemented));
+    assert_matches!(bus.reset(), Err(Error::Unimplemented));
     bus.trigger_bus_cycle().unwrap();
 }
 
@@ -128,5 +122,5 @@ fn controller_rejects_out_of_range_bits(rail: Rail) {
         }))
     );
     bus.trigger_bus_cycle().unwrap();
-    assert!(!bus.inputs().read_bit(9).unwrap());
+    assert!(!bus.inputs()[9]);
 }

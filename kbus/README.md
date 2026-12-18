@@ -12,8 +12,17 @@ triggering bus cycles.
 
 The default `hardware` feature provides `KBus::new()`. Opening the device
 queries WAGO's K-Bus information service for module types, channel counts
-and bit ranges. Use DAL reader and writer sessions for physical I/O.
-Hardware cycles do not yet synchronize the local process image.
+and bit ranges. Each open starts with a zeroed local process image.
+Stage desired outputs with `bus.outputs_mut()` or `bus.module_mut(index)`.
+Call `bus.trigger_bus_cycle()` to transfer outputs and sample inputs, then
+read the snapshot with `bus.inputs()` or `bus.module(index)`.
+
+The first cycle writes the entire output image, including any values staged
+before that cycle. Subsequent cycles skip unchanged writes and still run
+Push. A state change or a failed write or Push forces a full write on the
+next explicit cycle. A read failure can occur after outputs have already
+been transferred. On any failure the previous input snapshot remains
+available. The caller decides whether to continue.
 
 The bindings are pregenerated. Building for hardware requires the WAGO
 SDK libraries for linking. The controller must provide the corresponding

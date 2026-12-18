@@ -31,19 +31,20 @@ fn relative_bytes_preserve_both_neighbors(#[case] start: usize) {
     ])
     .unwrap();
     let mut image = ProcessImage::new(rail);
-    image.outputs_mut().write_bytes(0, &[0xff; 3]).unwrap();
+    image.outputs_mut().fill(true);
     let mut module = image.module_mut(1).unwrap();
-    module.outputs_mut().write_bytes(0, &[0x42, 0]).unwrap();
-    module.outputs_mut().write_bytes(1, &[0x81]).unwrap();
-    let mut data = [0; 2];
-    module.outputs().read_bytes(0, &mut data).unwrap();
-    assert_eq!(data, [0x42, 0x81]);
-    let mut absolute = [0; 3];
-    image.outputs().read_bytes(0, &mut absolute).unwrap();
+    module
+        .outputs_mut()
+        .copy_from_bitslice([0x42u8, 0].view_bits::<Lsb0>());
+    module.outputs_mut()[8..].copy_from_bitslice([0x81u8].view_bits::<Lsb0>());
+    assert_eq!(module.outputs(), [0x42u8, 0x81].view_bits::<Lsb0>());
     let expected = !(0xffff_u32 << start) | (0x8142 << start);
-    assert_eq!(absolute, expected.to_le_bytes()[..3]);
-    image.outputs_mut().write_bit(start + 7, true).unwrap();
-    assert!(image.module(1).unwrap().outputs().read_bit(7).unwrap());
+    assert_eq!(
+        image.outputs(),
+        expected.to_le_bytes()[..3].view_bits::<Lsb0>()
+    );
+    image.outputs_mut().set(start + 7, true);
+    assert!(image.module(1).unwrap().outputs()[7]);
 }
 
 #[rstest]
@@ -58,93 +59,38 @@ fn input_views_follow_reported_offsets(#[case] start: usize, #[case] absolute_bi
         outputs: ProcessRegion::default(),
     });
     let mut image = ProcessImage::new(Rail::from_modules(modules).unwrap());
-    assert_eq!(image.inputs().len_bits(), start + 8);
+    assert_eq!(image.inputs().len(), start + 8);
     image.inputs.set(absolute_bit, true);
-    let mut data = [0];
-    image
-        .module(1)
-        .unwrap()
-        .inputs()
-        .read_bytes(0, &mut data)
-        .unwrap();
-    assert_eq!(data, [0x20]);
-    let mut module = image.module_mut(1).unwrap();
-    assert!(module.inputs().read_bit(5).unwrap());
-    assert_matches!(
-        module.outputs_mut().write_bit(0, true),
-        Err(ImageError::BitRange { offset: 0, bits: 0 })
+    assert_eq!(
+        image.module(1).unwrap().inputs(),
+        [0x20u8].view_bits::<Lsb0>()
     );
+    let mut module = image.module_mut(1).unwrap();
+    assert!(module.inputs()[5]);
+    assert!(module.outputs_mut().is_empty());
 }
 
 #[fixture]
 #[track_caller]
 fn adjacent_outputs() -> ProcessImage {
     let mut image = ProcessImage::new(Rail::from_modules([output(0, 2), output(2, 14)]).unwrap());
-    image.outputs_mut().write_bytes(0, &[0x53, 0xa2]).unwrap();
+    image
+        .outputs_mut()
+        .copy_from_bitslice([0x53u8, 0xa2].view_bits::<Lsb0>());
     image
 }
 
-#[track_caller]
-fn assert_outputs_unchanged(image: &ProcessImage) {
-    let mut data = [0; 2];
-    image.outputs().read_bytes(0, &mut data).unwrap();
-    assert_eq!(data, [0x53, 0xa2]);
-}
-
 #[rstest]
-fn short_module_rejects_access_to_neighbor(mut adjacent_outputs: ProcessImage) {
+fn short_module_cannot_overwrite_neighbor(mut adjacent_outputs: ProcessImage) {
     let mut first = adjacent_outputs.module_mut(0).unwrap();
-    assert_matches!(
-        first.outputs_mut().write_bit(2, true),
-        Err(ImageError::BitRange { offset: 2, bits: 2 })
-    );
-    assert_matches!(
-        first.outputs_mut().write_bytes(0, &[0]),
-        Err(ImageError::ByteRange {
-            offset: 0,
-            len: 1,
-            bits: 2
-        })
-    );
-    assert_matches!(
-        first.outputs().read_bit(usize::MAX),
-        Err(ImageError::BitRange {
-            offset: usize::MAX,
-            bits: 2
-        })
-    );
-    assert_matches!(
-        first.inputs().read_bit(0),
-        Err(ImageError::BitRange { offset: 0, bits: 0 })
-    );
-    assert_outputs_unchanged(&adjacent_outputs);
-}
-
-#[rstest]
-#[case::partial_last_byte(0)]
-#[case::past_complete_bytes(1)]
-#[case::overflow(usize::MAX)]
-fn invalid_byte_transfers_preserve_both_buffers(
-    mut adjacent_outputs: ProcessImage,
-    #[case] offset: usize,
-) {
-    let mut module = adjacent_outputs.module_mut(1).unwrap();
-    let mut data = [0x11, 0x22];
-    let expected = ImageError::ByteRange {
-        offset,
-        len: 2,
-        bits: 14,
-    };
+    assert_eq!(first.outputs().len(), 2);
+    assert!(first.outputs_mut().get_mut(2).is_none());
+    assert!(first.inputs().is_empty());
+    first.outputs_mut().fill(false);
     assert_eq!(
-        module.outputs_mut().write_bytes(offset, &[0, 0]),
-        Err(expected.clone())
+        adjacent_outputs.outputs(),
+        [0x50u8, 0xa2].view_bits::<Lsb0>()
     );
-    assert_eq!(
-        module.outputs().read_bytes(offset, &mut data),
-        Err(expected)
-    );
-    assert_eq!(data, [0x11, 0x22]);
-    assert_outputs_unchanged(&adjacent_outputs);
 }
 
 #[rstest]
@@ -166,16 +112,11 @@ fn layout_preserves_physical_order_and_independent_directions() {
     };
     let mut image = ProcessImage::new(Rail::from_modules([mixed, output(0, 2)]).unwrap());
     assert_eq!(image.rail().modules()[0], mixed);
-    assert_eq!(image.inputs().len_bits(), 24);
-    assert_eq!(image.outputs().len_bits(), 24);
-    image
-        .module_mut(0)
-        .unwrap()
-        .outputs_mut()
-        .write_bit(0, true)
-        .unwrap();
-    assert!(image.outputs().read_bit(16).unwrap());
-    assert!(!image.inputs().read_bit(16).unwrap());
+    assert_eq!(image.inputs().len(), 24);
+    assert_eq!(image.outputs().len(), 24);
+    image.module_mut(0).unwrap().outputs_mut().set(0, true);
+    assert!(image.outputs()[16]);
+    assert!(!image.inputs()[16]);
 }
 
 #[rstest]
@@ -202,12 +143,21 @@ fn layout_rejects_invalid_regions(#[case] offset: usize) {
 #[test]
 fn empty_directions_ignore_unused_offsets() {
     let image = ProcessImage::new(Rail::from_modules([output(usize::MAX, 0)]).unwrap());
-    assert_eq!(image.module(0).unwrap().outputs().len_bits(), 0);
-    image.outputs().read_bytes(0, &mut []).unwrap();
-    assert_matches!(
-        image.outputs().read_bit(0),
-        Err(ImageError::BitRange { offset: 0, bits: 0 })
-    );
+    assert_eq!(image.module(0).unwrap().outputs().len(), 0);
+    assert!(image.outputs().is_empty());
+}
+
+#[test]
+fn transfers_use_whole_bytes_but_expose_only_connected_bits() {
+    let mut module = output(0, 10);
+    module.inputs = ProcessRegion::new(0, 10);
+    let mut image = ProcessImage::new(Rail::from_modules([module]).unwrap());
+    image.outputs_mut().fill(true);
+    assert_eq!(image.output_bytes(), &[0xff, 0x03]);
+
+    image.publish_inputs(&[0x01, 0xfe]);
+    assert_eq!(image.inputs().len(), 10);
+    assert!(image.inputs().iter_ones().eq([0, 9]));
 }
 
 #[test]
@@ -235,29 +185,13 @@ fn home_rail_maps_office_channels() {
     }
     let mut image = ProcessImage::new(Rail::from_modules(modules).unwrap());
     assert_eq!(image.rail().modules().len(), 24);
-    assert_eq!(image.inputs().len_bits(), 90);
-    assert_eq!(image.outputs().len_bits(), 90);
+    assert_eq!(image.inputs().len(), 90);
+    assert_eq!(image.outputs().len(), 90);
     image.inputs.set(13, true);
-    assert!(image.module(1).unwrap().inputs().read_bit(5).unwrap());
-    image
-        .module_mut(18)
-        .unwrap()
-        .outputs_mut()
-        .write_bit(2, true)
-        .unwrap();
-    assert!(image.outputs().read_bit(50).unwrap());
-    image
-        .module_mut(23)
-        .unwrap()
-        .outputs_mut()
-        .write_bit(1, true)
-        .unwrap();
-    assert!(image.outputs().read_bit(89).unwrap());
-    assert_matches!(
-        image.outputs_mut().write_bit(90, true),
-        Err(ImageError::BitRange {
-            offset: 90,
-            bits: 90
-        })
-    );
+    assert!(image.module(1).unwrap().inputs()[5]);
+    image.module_mut(18).unwrap().outputs_mut().set(2, true);
+    assert!(image.outputs()[50]);
+    image.module_mut(23).unwrap().outputs_mut().set(1, true);
+    assert!(image.outputs()[89]);
+    assert!(image.outputs_mut().get_mut(90).is_none());
 }

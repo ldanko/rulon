@@ -1,11 +1,17 @@
 use std::ops::Range;
 
-use bitvec::prelude::{BitBox, BitVec, Lsb0};
+use bitvec::prelude::{BitBox, BitSlice, BitVec, Lsb0};
+#[cfg(any(feature = "hardware", test))]
+use bitvec::view::BitView;
 
-use crate::{ImageError, Module, ProcessData, ProcessDataMut, ProcessRegion, Rail};
+use crate::{ImageError, Module, ProcessRegion, Rail};
 
 #[cfg(test)]
 mod tests;
+
+/// Process image or module bits in least-significant-bit-first order.
+/// Borrow as `&ProcessData` for reads or `&mut ProcessData` for writes.
+pub type ProcessData = BitSlice<u8, Lsb0>;
 
 // Rail validates the bounds. An empty direction has no meaningful offset.
 fn range(region: ProcessRegion) -> Range<usize> {
@@ -18,7 +24,7 @@ fn range(region: ProcessRegion) -> Range<usize> {
 /// Local input snapshot and desired outputs for a fixed physical layout.
 /// Module views borrow the same buffers as absolute accesses.
 ///
-/// The second module starts two bits into the first byte. Its byte zero
+/// The second module starts two bits into the first byte. Its output slice
 /// covers absolute bits 2 through 9 and leaves the first module untouched.
 ///
 /// ```
@@ -39,10 +45,10 @@ fn range(region: ProcessRegion) -> Range<usize> {
 ///     },
 /// ])?;
 /// let mut image = ProcessImage::new(rail);
-/// image.outputs_mut().write_bit(1, true)?;
-/// image.module_mut(1)?.outputs_mut().write_bytes(0, &[0x80])?;
-/// assert!(image.outputs().read_bit(9)?);
-/// assert!(image.module(0)?.outputs().read_bit(1)?);
+/// image.outputs_mut().set(1, true);
+/// image.module_mut(1)?.outputs_mut().set(7, true);
+/// assert!(image.outputs()[9]);
+/// assert!(image.module(0)?.outputs()[1]);
 /// # Ok::<(), ImageError>(())
 /// ```
 #[derive(Clone, Debug)]
@@ -68,13 +74,13 @@ impl ProcessImage {
     }
 
     /// Input snapshot, addressed from bit zero of the input image.
-    pub fn inputs(&self) -> ProcessData<'_> {
-        ProcessData(&self.inputs)
+    pub fn inputs(&self) -> &ProcessData {
+        &self.inputs
     }
 
     #[cfg(feature = "simulated")]
-    pub(crate) fn inputs_mut(&mut self) -> ProcessDataMut<'_> {
-        ProcessDataMut(&mut self.inputs)
+    pub(crate) fn inputs_mut(&mut self) -> &mut ProcessData {
+        &mut self.inputs
     }
 
     #[cfg(feature = "simulated")]
@@ -84,14 +90,28 @@ impl ProcessImage {
         self.inputs.copy_from_bitslice(&device.inputs);
     }
 
+    #[cfg(any(feature = "hardware", test))]
+    pub(crate) fn output_bytes(&self) -> &[u8] {
+        // Only logical bits can be modified. Padding stays zero from allocation.
+        self.outputs.as_raw_slice()
+    }
+
+    #[cfg(any(feature = "hardware", test))]
+    pub(crate) fn publish_inputs(&mut self, data: &[u8]) {
+        // The cycle buffer and image share the same immutable layout.
+        let bits = self.inputs.len();
+        self.inputs
+            .copy_from_bitslice(&data.view_bits::<Lsb0>()[..bits]);
+    }
+
     /// Desired outputs, without physical feedback.
-    pub fn outputs(&self) -> ProcessData<'_> {
-        ProcessData(&self.outputs)
+    pub fn outputs(&self) -> &ProcessData {
+        &self.outputs
     }
 
     /// Modify desired outputs using absolute addresses.
-    pub fn outputs_mut(&mut self) -> ProcessDataMut<'_> {
-        ProcessDataMut(&mut self.outputs)
+    pub fn outputs_mut(&mut self) -> &mut ProcessData {
+        &mut self.outputs
     }
 
     fn descriptor(&self, index: usize) -> Result<Module, ImageError> {
@@ -110,8 +130,8 @@ impl ProcessImage {
     pub fn module(&self, index: usize) -> Result<ModuleView<'_>, ImageError> {
         let module = self.descriptor(index)?;
         Ok(ModuleView {
-            inputs: ProcessData(&self.inputs[range(module.inputs)]),
-            outputs: ProcessData(&self.outputs[range(module.outputs)]),
+            inputs: &self.inputs[range(module.inputs)],
+            outputs: &self.outputs[range(module.outputs)],
         })
     }
 
@@ -123,8 +143,8 @@ impl ProcessImage {
     pub fn module_mut(&mut self, index: usize) -> Result<ModuleViewMut<'_>, ImageError> {
         let module = self.descriptor(index)?;
         Ok(ModuleViewMut {
-            inputs: ProcessData(&self.inputs[range(module.inputs)]),
-            outputs: ProcessDataMut(&mut self.outputs[range(module.outputs)]),
+            inputs: &self.inputs[range(module.inputs)],
+            outputs: &mut self.outputs[range(module.outputs)],
         })
     }
 }
@@ -132,18 +152,18 @@ impl ProcessImage {
 /// Module data with addresses relative to each region.
 #[derive(Debug)]
 pub struct ModuleView<'a> {
-    inputs: ProcessData<'a>,
-    outputs: ProcessData<'a>,
+    inputs: &'a ProcessData,
+    outputs: &'a ProcessData,
 }
 
 impl<'a> ModuleView<'a> {
     /// Input region, possibly empty.
-    pub fn inputs(&self) -> ProcessData<'a> {
+    pub fn inputs(&self) -> &'a ProcessData {
         self.inputs
     }
 
     /// Desired output region, possibly empty.
-    pub fn outputs(&self) -> ProcessData<'a> {
+    pub fn outputs(&self) -> &'a ProcessData {
         self.outputs
     }
 }
@@ -151,23 +171,23 @@ impl<'a> ModuleView<'a> {
 /// Module view with exclusive access to its outputs.
 #[derive(Debug)]
 pub struct ModuleViewMut<'a> {
-    inputs: ProcessData<'a>,
-    outputs: ProcessDataMut<'a>,
+    inputs: &'a ProcessData,
+    outputs: &'a mut ProcessData,
 }
 
 impl<'a> ModuleViewMut<'a> {
     /// Input region, possibly empty.
-    pub fn inputs(&self) -> ProcessData<'a> {
+    pub fn inputs(&self) -> &'a ProcessData {
         self.inputs
     }
 
     /// Desired output region, possibly empty.
-    pub fn outputs(&self) -> ProcessData<'_> {
-        self.outputs.as_read_only()
+    pub fn outputs(&self) -> &ProcessData {
+        self.outputs
     }
 
     /// Modify this module's desired outputs.
-    pub fn outputs_mut(&mut self) -> ProcessDataMut<'_> {
-        ProcessDataMut(self.outputs.0)
+    pub fn outputs_mut(&mut self) -> &mut ProcessData {
+        self.outputs
     }
 }

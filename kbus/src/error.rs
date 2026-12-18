@@ -6,7 +6,29 @@ use std::result;
 use kbus_sys as ffi;
 use thiserror::Error;
 
-use crate::ImageError;
+use crate::ProcessRegion;
+
+/// Layout and local data errors shared by both backends.
+#[derive(Clone, Debug, Error, PartialEq, Eq)]
+pub enum ImageError {
+    /// The region exceeds the representable image size.
+    #[error("invalid process region {0:?}")]
+    InvalidRegion(ProcessRegion),
+    /// Two modules claim the same bits in one direction.
+    #[error("overlapping module regions at bit {0}")]
+    Overlap(usize),
+    /// The zero-based module index is outside the rail.
+    #[error("no module at index {0}")]
+    NoModule(usize),
+    /// A bit outside the view was requested.
+    #[error("bit {offset} outside a {bits}-bit view")]
+    BitRange {
+        /// Requested bit offset relative to the view.
+        offset: usize,
+        /// Available bits in the view.
+        bits: usize,
+    },
+}
 
 #[cfg(feature = "hardware")]
 /// An enumeration of the possible result codes returned by DAL functions.
@@ -88,9 +110,9 @@ pub enum Error {
     #[cfg(feature = "hardware")]
     #[error("function is not implemented by the device")]
     Unimplemented,
-    /// A generic error returned from the DAL.
+    /// A DAL operation failed.
     #[cfg(feature = "hardware")]
-    #[error("Operation failed")]
+    #[error("DAL operation failed")]
     DalError,
     /// An interior nul byte was found in a string.
     #[cfg(feature = "hardware")]

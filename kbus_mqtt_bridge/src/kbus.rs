@@ -66,24 +66,6 @@ fn simulated_bus() -> anyhow::Result<(KBus, Controller)> {
     Ok(KBus::simulated(rail))
 }
 
-#[cfg(not(kbus_hardware))]
-fn read_inputs(bus: &KBus, buffer: &mut [u8]) -> anyhow::Result<()> {
-    let inputs = bus.inputs();
-    let full_bytes = INPUT_SIZE / 8;
-    let (bytes, tail) = buffer
-        .split_at_mut_checked(full_bytes)
-        .context("input buffer is too short")?;
-    let tail = tail
-        .view_bits_mut::<Lsb0>()
-        .get_mut(..INPUT_SIZE % 8)
-        .context("missing partial input byte")?;
-    inputs.read_bytes(0, bytes)?;
-    for (index, mut bit) in tail.iter_mut().enumerate() {
-        *bit = inputs.read_bit(full_bytes * 8 + index)?;
-    }
-    Ok(())
-}
-
 async fn kbus_loop(
     mut kbus: KBus,
     input_tx: UnboundedSender<KBusEvent>,
@@ -98,15 +80,7 @@ async fn kbus_loop(
     #[cfg(kbus_hardware)]
     kbus.start().context("failed to start K-Bus instance")?;
 
-    // Double buffer setup for change detection
-    // Using two bit vectors to detect changes between KBUS cycles
-    let mut buffers = [
-        bitvec![u8, Lsb0; 0; INPUT_SIZE],
-        bitvec![u8, Lsb0; 0; INPUT_SIZE],
-    ];
-
-    // Index of the current buffer (toggles between 0 and 1)
-    let mut current_buffer = 0;
+    let mut previous = bitvec![u8, Lsb0; 0; INPUT_SIZE];
 
     // Main processing loop - runs until cancellation is requested
     loop {
@@ -119,38 +93,23 @@ async fn kbus_loop(
 
                 let _in_span = info_span!("in").entered();
 
-                // Get the current and previous buffer indices using XOR toggle pattern
-                let current = current_buffer;
-                let old = current ^ 1; // XOR with 1 toggles between 0 and 1
-                current_buffer = old; // Swap for next iteration
+                let current = kbus.inputs().get(..INPUT_SIZE)
+                    .context("K-Bus input image is too short")?;
 
-                // Read the current state of all input channels into the current buffer
-                #[cfg(kbus_hardware)]
-                kbus.reader().context("failed to create K-Bus reader")?
-                    .read_bytes(0, buffers[current].as_raw_mut_slice())
-                    .context("failed to read from K-Bus")?;
-                #[cfg(not(kbus_hardware))]
-                read_inputs(&kbus, buffers[current].as_raw_mut_slice())
-                    .context("failed to read from K-Bus")?;
-
-                // Compare current and previous buffer to detect changes
-                // Create a temporary bitvec to hold the differences
-                let mut diff_bits = buffers[current].clone();
-                // XOR with old buffer to find differences (1 means bit changed)
-                diff_bits ^= &buffers[old];
-
-                // Iterate through set bits in the diff_bits (only process changed bits)
-                for i in diff_bits.iter_ones() {
+                // Reuse the old sample as the change mask.
+                previous ^= current;
+                for i in previous.iter_ones() {
                     // Create and send event for changed channel
                     let event = KBusEvent {
                         channel: u16::try_from(i).context("K-Bus input index exceeds u16")?,
-                        value: buffers[current][i],
+                        value: current[i],
                     };
                     info!(?event);
                     input_tx
                         .send(event)
                         .context("K-Bus input processing channel closed")?;
                 }
+                previous.copy_from_bitslice(current);
             },
             event = kbus_output_rx.recv() => {
                 let _out_span = info_span!("out").entered();
@@ -163,13 +122,8 @@ async fn kbus_loop(
                 info!(?event);
 
                 if usize::from(event.channel) < OUTPUT_SIZE {
-                    #[cfg(kbus_hardware)]
-                    kbus.writer().context("failed to create K-Bus writer")?
-                        .write_bool(u32::from(event.channel), event.value)
-                        .context("failed to write to K-Bus")?;
-                    #[cfg(not(kbus_hardware))]
-                    kbus.outputs_mut().write_bit(usize::from(event.channel), event.value)
-                        .context("failed to stage K-Bus output")?;
+                    *kbus.outputs_mut().get_mut(usize::from(event.channel))
+                        .context("K-Bus output image is too short")? = event.value;
                 } else {
                     warn!(
                         "Ignoring output event for invalid channel {}: maximum supported channel is {}",

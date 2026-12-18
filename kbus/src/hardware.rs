@@ -8,133 +8,13 @@ use crate::{
     kbus_info::KBusInfo,
 };
 
-/// A writer handle for process data.
-///
-/// Dropping the handle ends the write session. The bus exchanges data on
-/// the next cycle. Drop cannot report a failure to end the session.
-#[derive(Debug)]
-pub struct Writer<'a> {
-    dev: &'a mut Hardware,
-    task_id: u32,
-}
-
-impl<'a> Writer<'a> {
-    /// Creates a new writer and initiates the write sequence.
-    fn new(dev: &'a mut Hardware, task_id: u32) -> Result<Writer<'a>> {
-        dev.adi.write_start(dev.id, task_id)?;
-
-        Ok(Writer { dev, task_id })
-    }
-
-    /// Write the bit selected by `1 << (bit_offset % 8)` in `data`.
-    /// Use [`Self::write_bool`] for a logical value.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn write_bit(&mut self, bit_offset: u32, data: &mut u8) -> Result<()> {
-        self.dev
-            .adi
-            .write_bit(self.dev.id, self.task_id, bit_offset, data)
-    }
-
-    /// Writes a boolean value at the specified offset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn write_bool(&mut self, bit_offset: u32, value: bool) -> Result<()> {
-        self.dev
-            .adi
-            .write_bool(self.dev.id, self.task_id, bit_offset, value)
-    }
-
-    /// Writes a series of bytes starting at the given byte offset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn write_bytes(&mut self, offset: u32, data: &mut [u8]) -> Result<()> {
-        self.dev
-            .adi
-            .write_bytes(self.dev.id, self.task_id, offset, data)
-    }
-}
-
-impl<'a> Drop for Writer<'a> {
-    fn drop(&mut self) {
-        let _ = self.dev.adi.write_end(self.dev.id, self.task_id);
-    }
-}
-
-/// A reader handle for process data.
-///
-/// Dropping the handle ends the read session without reporting errors.
-#[derive(Debug)]
-pub struct Reader<'a> {
-    dev: &'a mut Hardware,
-    task_id: u32,
-}
-
-impl<'a> Reader<'a> {
-    /// Creates a new reader and initiates the read sequence.
-    fn new(dev: &'a mut Hardware, task_id: u32) -> Result<Reader<'a>> {
-        dev.adi.read_start(dev.id, task_id)?;
-
-        Ok(Reader { dev, task_id })
-    }
-
-    /// Read the bit into the position selected by `1 << (bit_offset % 8)`.
-    /// Use [`Self::read_bool`] for a logical value.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn read_bit(&mut self, bit_offset: u32, data: &mut u8) -> Result<()> {
-        self.dev
-            .adi
-            .read_bit(self.dev.id, self.task_id, bit_offset, data)
-    }
-
-    /// Reads a boolean value from the specified offset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn read_bool(&mut self, bit_offset: u32, value: &mut bool) -> Result<()> {
-        self.dev
-            .adi
-            .read_bool(self.dev.id, self.task_id, bit_offset, value)
-    }
-
-    /// Reads a series of bytes starting at the given byte offset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn read_bytes(&mut self, offset: u32, data: &mut [u8]) -> Result<()> {
-        self.dev
-            .adi
-            .read_bytes(self.dev.id, self.task_id, offset, data)
-    }
-}
-
-impl<'a> Drop for Reader<'a> {
-    fn drop(&mut self) {
-        let _ = self.dev.adi.read_end(self.dev.id, self.task_id);
-    }
-}
-
 /// An open K-Bus device. Dropping the handle closes the device.
 pub(crate) struct Hardware {
     adi: ApplicationDeviceInterface,
     id: DeviceId,
+    inputs: Box<[u8]>,
+    outputs: Box<[u8]>,
+    confirmed: bool,
 }
 
 impl fmt::Debug for Hardware {
@@ -173,8 +53,13 @@ impl KBus {
                 let mut hardware = Hardware {
                     adi,
                     id: device.id(),
+                    inputs: Box::default(),
+                    outputs: Box::default(),
+                    confirmed: false,
                 };
                 let rail = KBusInfo::new(&mut hardware)?.read_rail()?;
+                hardware.inputs = vec![0; rail.input_bits().div_ceil(8)].into_boxed_slice();
+                hardware.outputs = vec![0; rail.output_bits().div_ceil(8)].into_boxed_slice();
                 return Ok(KBus {
                     backend: Backend::Hardware(hardware),
                     image: ProcessImage::new(rail),
@@ -191,9 +76,7 @@ impl KBus {
     /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
     /// if the operation is unavailable.
     pub fn start(&mut self) -> Result<()> {
-        self.hardware()?
-            .adi
-            .application_state_changed(ApplicationState::Running)
+        self.hardware()?.change_state(ApplicationState::Running)
     }
 
     /// Sets the application state to "Stopped".
@@ -203,9 +86,7 @@ impl KBus {
     /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
     /// if the operation is unavailable.
     pub fn stop(&mut self) -> Result<()> {
-        self.hardware()?
-            .adi
-            .application_state_changed(ApplicationState::Stopped)
+        self.hardware()?.change_state(ApplicationState::Stopped)
     }
 
     /// Sets the application state to "Unconfigured".
@@ -216,8 +97,7 @@ impl KBus {
     /// if the operation is unavailable.
     pub fn reset(&mut self) -> Result<()> {
         self.hardware()?
-            .adi
-            .application_state_changed(ApplicationState::Unconfigured)
+            .change_state(ApplicationState::Unconfigured)
     }
 
     /// Retrieves the sizes of the device's input and output areas.
@@ -233,35 +113,41 @@ impl KBus {
         let device = self.hardware()?;
         device.adi.get_io_sizes(device.id)
     }
-
-    /// Begin a write session. Dropping the handle ends the session.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn writer(&mut self) -> Result<Writer<'_>> {
-        // As doc says, task_id is currently unused.
-        let task_id = 0;
-        Writer::new(self.hardware()?, task_id)
-    }
-
-    /// Begin a read session. Dropping the handle ends the session.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn reader(&mut self) -> Result<Reader<'_>> {
-        // As doc says, task_id is currently unused.
-        let task_id = 0;
-        Reader::new(self.hardware()?, task_id)
-    }
 }
 
 impl Hardware {
-    pub(crate) fn cycle(&mut self) -> Result<()> {
-        self.adi.push()
+    fn change_state(&mut self, state: ApplicationState) -> Result<()> {
+        self.confirmed = false;
+        self.adi.application_state_changed(state)
+    }
+
+    pub(crate) fn cycle(&mut self, image: &mut ProcessImage) -> Result<()> {
+        let desired = image.output_bytes();
+        let write = !desired.is_empty() && (!self.confirmed || desired != &*self.outputs);
+
+        // A failed Push leaves the outputs unknown even if no write was needed.
+        self.confirmed = false;
+        if write {
+            self.outputs.copy_from_slice(desired);
+            self.adi.write_start(self.id, 0)?;
+            // Always end an open session and report the first failure.
+            let result = self.adi.write_bytes(self.id, 0, 0, &mut self.outputs);
+            let end = self.adi.write_end(self.id, 0);
+            result.and(end)?;
+        }
+
+        self.adi.push()?;
+        self.confirmed = true;
+
+        if !self.inputs.is_empty() {
+            self.inputs.fill(0);
+            self.adi.read_start(self.id, 0)?;
+            let result = self.adi.read_bytes(self.id, 0, 0, &mut self.inputs);
+            let end = self.adi.read_end(self.id, 0);
+            result.and(end)?;
+            image.publish_inputs(&self.inputs);
+        }
+        Ok(())
     }
 }
 

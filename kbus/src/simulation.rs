@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
-use crate::{Error, KBus, ProcessImage, Rail, kbus::Backend};
+use crate::{Error, ImageError, KBus, ProcessImage, Rail, kbus::Backend};
 
 #[cfg(test)]
 mod tests;
@@ -87,7 +87,12 @@ impl Controller {
     /// Returns [`Error::Image`] for an invalid offset or [`Error::Poisoned`]
     /// if the device lock was poisoned.
     pub fn set_input_bit(&self, offset: usize, value: bool) -> Result<(), Error> {
-        self.lock()?.inputs_mut().write_bit(offset, value)?;
+        let mut device = self.lock()?;
+        let inputs = device.inputs_mut();
+        let bits = inputs.len();
+        *inputs
+            .get_mut(offset)
+            .ok_or(ImageError::BitRange { offset, bits })? = value;
         Ok(())
     }
 
@@ -98,6 +103,11 @@ impl Controller {
     /// Returns [`Error::Image`] for an invalid offset or [`Error::Poisoned`]
     /// if the device lock was poisoned.
     pub fn get_output_bit(&self, offset: usize) -> Result<bool, Error> {
-        Ok(self.lock()?.outputs().read_bit(offset)?)
+        let device = self.lock()?;
+        let outputs = device.outputs();
+        Ok(*outputs.get(offset).ok_or(ImageError::BitRange {
+            offset,
+            bits: outputs.len(),
+        })?)
     }
 }
