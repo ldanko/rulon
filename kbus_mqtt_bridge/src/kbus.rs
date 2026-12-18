@@ -72,7 +72,17 @@ async fn kbus_loop(
     mut kbus_output_rx: UnboundedReceiver<KBusEvent>,
     cancellation_token: CancellationToken,
 ) -> Result<(), anyhow::Error> {
-    info!("starting K-Bus task");
+    let rail = kbus.rail();
+    info!(
+        simulated = !cfg!(kbus_hardware),
+        modules = rail.modules().len(),
+        input_bits = rail.input_bits(),
+        output_bits = rail.output_bits(),
+        "starting K-Bus task"
+    );
+    for (index, module) in rail.modules().iter().enumerate() {
+        info!(position = index + 1, ?module, "K-Bus module");
+    }
 
     let mut interval = interval(KBUS_CYCLE);
     interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
