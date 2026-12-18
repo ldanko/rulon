@@ -1,258 +1,81 @@
-//! # High-Level K-Bus API
-//!
-//! This module provides a higher-level abstraction over the DAL interface for interacting
-//! with the K-Bus. It defines the main [`KBus`] type as well as helper types for reading and
-//! writing process data.
-
-use std::fmt;
-
+#[cfg(feature = "hardware")]
+use crate::hardware::Hardware;
+#[cfg(feature = "simulated")]
+use crate::simulation::Simulation;
 use crate::{
-    dal::{ApplicationDeviceInterface, ApplicationState, DeviceId},
-    error::{Error, Result},
+    ImageError, ModuleView, ModuleViewMut, ProcessData, ProcessDataMut, ProcessImage, Rail,
+    error::Result as BusResult,
 };
 
-/// A writer handle for process data.
-///
-/// Dropping the handle ends the write session. The bus exchanges data on
-/// the next cycle. Drop cannot report a failure to end the session.
 #[derive(Debug)]
-pub struct Writer<'a> {
-    dev: &'a mut KBus,
-    task_id: u32,
+pub(crate) enum Backend {
+    #[cfg(feature = "hardware")]
+    Hardware(Hardware),
+    #[cfg(feature = "simulated")]
+    Simulated(Simulation),
 }
 
-impl<'a> Writer<'a> {
-    /// Creates a new writer and initiates the write sequence.
-    fn new(dev: &'a mut KBus, task_id: u32) -> Result<Writer<'a>> {
-        dev.adi.write_start(dev.id, task_id)?;
-
-        Ok(Writer { dev, task_id })
-    }
-
-    /// Write the bit selected by `1 << (bit_offset % 8)` in `data`.
-    /// Use [`Self::write_bool`] for a logical value.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn write_bit(&mut self, bit_offset: u32, data: &mut u8) -> Result<()> {
-        self.dev
-            .adi
-            .write_bit(self.dev.id, self.task_id, bit_offset, data)
-    }
-
-    /// Writes a boolean value at the specified offset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn write_bool(&mut self, bit_offset: u32, value: bool) -> Result<()> {
-        self.dev
-            .adi
-            .write_bool(self.dev.id, self.task_id, bit_offset, value)
-    }
-
-    /// Writes a series of bytes starting at the given byte offset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn write_bytes(&mut self, offset: u32, data: &mut [u8]) -> Result<()> {
-        self.dev
-            .adi
-            .write_bytes(self.dev.id, self.task_id, offset, data)
-    }
-}
-
-impl<'a> Drop for Writer<'a> {
-    fn drop(&mut self) {
-        let _ = self.dev.adi.write_end(self.dev.id, self.task_id);
-    }
-}
-
-/// A reader handle for process data.
+/// A single bus and its local process image. Dropping a hardware bus closes it.
 ///
-/// Dropping the handle ends the read session without reporting errors.
+/// The simulator uses the supplied rail. Hardware still uses direct DAL
+/// reader and writer sessions and exposes an empty local image.
 #[derive(Debug)]
-pub struct Reader<'a> {
-    dev: &'a mut KBus,
-    task_id: u32,
-}
-
-impl<'a> Reader<'a> {
-    /// Creates a new reader and initiates the read sequence.
-    fn new(dev: &'a mut KBus, task_id: u32) -> Result<Reader<'a>> {
-        dev.adi.read_start(dev.id, task_id)?;
-
-        Ok(Reader { dev, task_id })
-    }
-
-    /// Read the bit into the position selected by `1 << (bit_offset % 8)`.
-    /// Use [`Self::read_bool`] for a logical value.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn read_bit(&mut self, bit_offset: u32, data: &mut u8) -> Result<()> {
-        self.dev
-            .adi
-            .read_bit(self.dev.id, self.task_id, bit_offset, data)
-    }
-
-    /// Reads a boolean value from the specified offset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn read_bool(&mut self, bit_offset: u32, value: &mut bool) -> Result<()> {
-        self.dev
-            .adi
-            .read_bool(self.dev.id, self.task_id, bit_offset, value)
-    }
-
-    /// Reads a series of bytes starting at the given byte offset.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn read_bytes(&mut self, offset: u32, data: &mut [u8]) -> Result<()> {
-        self.dev
-            .adi
-            .read_bytes(self.dev.id, self.task_id, offset, data)
-    }
-}
-
-impl<'a> Drop for Reader<'a> {
-    fn drop(&mut self) {
-        let _ = self.dev.adi.read_end(self.dev.id, self.task_id);
-    }
-}
-
-/// An open K-Bus device. Dropping the handle closes the device.
 pub struct KBus {
-    adi: ApplicationDeviceInterface,
-    id: DeviceId,
-}
-
-impl fmt::Debug for KBus {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("KBus")
-            .field("id", &self.id)
-            .finish_non_exhaustive()
-    }
+    pub(crate) image: ProcessImage,
+    pub(crate) backend: Backend,
 }
 
 impl KBus {
-    /// Creates a new instance of [`KBus`] by scanning for a device named `"libpackbus"`.
+    /// Local image layout. Empty for direct DAL sessions.
+    pub fn rail(&self) -> &Rail {
+        self.image.rail()
+    }
+
+    /// Inputs sampled at the last cycle, addressed from bit zero.
+    pub fn inputs(&self) -> ProcessData<'_> {
+        self.image.inputs()
+    }
+
+    /// Local output requests, including changes pending the next cycle.
+    pub fn outputs(&self) -> ProcessData<'_> {
+        self.image.outputs()
+    }
+
+    /// Stage output changes for the next cycle.
+    pub fn outputs_mut(&mut self) -> ProcessDataMut<'_> {
+        self.image.outputs_mut()
+    }
+
+    /// Borrow the local image of a module in physical order.
     ///
     /// # Errors
     ///
-    /// - [`Error::DeviceNotFound`] if the bus is absent.
-    /// - [`Error::DalError`] if initialization, discovery or opening fails.
-    /// - [`Error::Unimplemented`] if the provider lacks a required operation.
-    pub fn new() -> Result<KBus> {
-        let mut adi = ApplicationDeviceInterface::new()?;
-        for device in adi.get_device_list()? {
-            if device.name() == "libpackbus" {
-                adi.open_device(device.id())?;
-                return Ok(KBus {
-                    adi,
-                    id: device.id(),
-                });
-            }
+    /// Returns [`ImageError::NoModule`] for an unknown zero-based index.
+    pub fn module(&self, index: usize) -> Result<ModuleView<'_>, ImageError> {
+        self.image.module(index)
+    }
+
+    /// Borrow a module with write access to its desired outputs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ImageError::NoModule`] for an unknown zero-based index.
+    pub fn module_mut(&mut self, index: usize) -> Result<ModuleViewMut<'_>, ImageError> {
+        self.image.module_mut(index)
+    }
+
+    /// Exchange outputs and sample inputs for one cycle.
+    /// In simulation, only the last write to each output is transferred.
+    ///
+    /// # Errors
+    ///
+    /// Returns a device error on DAL failure or a poisoned simulation lock.
+    pub fn trigger_bus_cycle(&mut self) -> BusResult<()> {
+        match &mut self.backend {
+            #[cfg(feature = "hardware")]
+            Backend::Hardware(device) => device.cycle(),
+            #[cfg(feature = "simulated")]
+            Backend::Simulated(simulation) => simulation.cycle(&mut self.image),
         }
-        Err(Error::DeviceNotFound)
-    }
-
-    /// Sets the application state to "Running".
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn start(&mut self) -> Result<()> {
-        self.adi
-            .application_state_changed(ApplicationState::Running)
-    }
-
-    /// Sets the application state to "Stopped".
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn stop(&mut self) -> Result<()> {
-        self.adi
-            .application_state_changed(ApplicationState::Stopped)
-    }
-
-    /// Sets the application state to "Unconfigured".
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn reset(&mut self) -> Result<()> {
-        self.adi
-            .application_state_changed(ApplicationState::Unconfigured)
-    }
-
-    /// Exchange the prepared outputs and sample inputs for one bus cycle.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] if the call or exchange fails, or
-    /// [`Error::Unimplemented`] if the operation is unavailable.
-    pub fn trigger_bus_cycle(&mut self) -> Result<()> {
-        self.adi.push()
-    }
-
-    /// Retrieves the sizes of the device's input and output areas.
-    ///
-    /// On FW32 both values can be 12000 even on a smaller installation.
-    /// Do not use them as the number of connected channels.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn io_sizes(&mut self) -> Result<(u32, u32)> {
-        self.adi.get_io_sizes(self.id)
-    }
-
-    /// Begin a write session. Dropping the handle ends the session.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn writer(&mut self) -> Result<Writer<'_>> {
-        // As doc says, task_id is currently unused.
-        let task_id = 0;
-        Writer::new(self, task_id)
-    }
-
-    /// Begin a read session. Dropping the handle ends the session.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::DalError`] on failure or [`Error::Unimplemented`]
-    /// if the operation is unavailable.
-    pub fn reader(&mut self) -> Result<Reader<'_>> {
-        // As doc says, task_id is currently unused.
-        let task_id = 0;
-        Reader::new(self, task_id)
-    }
-}
-
-impl Drop for KBus {
-    fn drop(&mut self) {
-        let _ = self.adi.close_device(self.id);
     }
 }

@@ -16,11 +16,23 @@ triggering bus cycles.
 
 ## Backend selection
 
-The default build re-exports the in-memory implementation from `kbus-mock`.
-For hardware, source `env-kbus.sh` in the workspace root. The script sets
-the target-specific `kbus_hardware` cfg and the SDK paths. This selects the
-DAL wrapper and its `kbus-sys` dependency. The build profile does not
-affect this choice.
+Enable at least one Cargo feature. Both may be enabled in the same binary.
+
+- `hardware` (default) provides `KBus::new()` and requires the WAGO SDK.
+  Use the DAL reader and writer sessions for physical I/O. Hardware rail
+  discovery is pending, so the local image on this path is empty.
+- `simulated` provides `KBus::simulated(rail)` and `Controller`. For a host
+  without the SDK, disable default features and select only `simulated`.
+
+Each simulation has its own bus and controller. The controller replaces the
+global input and output helpers from `kbus-mock`. Each bus cycle transfers
+the requested outputs and samples the controller's inputs. Use
+`bus.on_cycle(...)` to observe each completed cycle, including short pulses.
+
+From the workspace root, test simulation on the host with
+`cargo test -p kbus --no-default-features --features simulated`.
+To cross-compile the tests with both backends, run
+`source env-kbus.sh && cargo test -p kbus --all-features --no-run`.
 
 ## Hardware requirements
 

@@ -72,6 +72,18 @@ impl ProcessImage {
         ProcessData(&self.inputs)
     }
 
+    #[cfg(feature = "simulated")]
+    pub(crate) fn inputs_mut(&mut self) -> ProcessDataMut<'_> {
+        ProcessDataMut(&mut self.inputs)
+    }
+
+    #[cfg(feature = "simulated")]
+    pub(crate) fn synchronize(&mut self, device: &mut Self) {
+        // Both images are created from the same immutable rail.
+        device.outputs.copy_from_bitslice(&self.outputs);
+        self.inputs.copy_from_bitslice(&device.inputs);
+    }
+
     /// Desired outputs, without physical feedback.
     pub fn outputs(&self) -> ProcessData<'_> {
         ProcessData(&self.outputs)

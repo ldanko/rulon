@@ -9,6 +9,8 @@ use std::time::Duration;
 use anyhow::Context;
 use bitvec::prelude::*;
 use kbus::KBus;
+#[cfg(not(kbus_hardware))]
+use kbus::{Controller, Module, ProcessRegion, Rail};
 use serde::{Deserialize, Serialize};
 use tokio::{
     sync::mpsc::{UnboundedReceiver, UnboundedSender},
@@ -44,7 +46,46 @@ pub struct KBusEvent {
     pub value: bool,
 }
 
-pub async fn kbus_loop(
+#[cfg(not(kbus_hardware))]
+fn simulated_bus() -> anyhow::Result<(KBus, Controller)> {
+    // The bridge uses flat addresses. These synthetic modules only define spans.
+    let rail = Rail::from_modules([
+        Module {
+            type_code: 0,
+            channel_count: INPUT_SIZE.try_into()?,
+            inputs: ProcessRegion::new(0, INPUT_SIZE),
+            outputs: ProcessRegion::default(),
+        },
+        Module {
+            type_code: 0,
+            channel_count: OUTPUT_SIZE.try_into()?,
+            inputs: ProcessRegion::default(),
+            outputs: ProcessRegion::new(0, OUTPUT_SIZE),
+        },
+    ])?;
+    Ok(KBus::simulated(rail))
+}
+
+#[cfg(not(kbus_hardware))]
+fn read_inputs(bus: &KBus, buffer: &mut [u8]) -> anyhow::Result<()> {
+    let inputs = bus.inputs();
+    let full_bytes = INPUT_SIZE / 8;
+    let (bytes, tail) = buffer
+        .split_at_mut_checked(full_bytes)
+        .context("input buffer is too short")?;
+    let tail = tail
+        .view_bits_mut::<Lsb0>()
+        .get_mut(..INPUT_SIZE % 8)
+        .context("missing partial input byte")?;
+    inputs.read_bytes(0, bytes)?;
+    for (index, mut bit) in tail.iter_mut().enumerate() {
+        *bit = inputs.read_bit(full_bytes * 8 + index)?;
+    }
+    Ok(())
+}
+
+async fn kbus_loop(
+    mut kbus: KBus,
     input_tx: UnboundedSender<KBusEvent>,
     mut kbus_output_rx: UnboundedReceiver<KBusEvent>,
     cancellation_token: CancellationToken,
@@ -54,17 +95,14 @@ pub async fn kbus_loop(
     let mut interval = interval(KBUS_CYCLE);
     interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
-    // Initialize KBUS communication
-    let mut kbus = KBus::new().context("failed to create K-Bus instance")?;
-
-    // Set application state to "Running" to drive kbus by yourself.
-    kbus.start().context("failed ot start K-Bus instanece")?;
+    #[cfg(kbus_hardware)]
+    kbus.start().context("failed to start K-Bus instance")?;
 
     // Double buffer setup for change detection
     // Using two bit vectors to detect changes between KBUS cycles
     let mut buffers = [
-        bitvec![u8, LocalBits; 0; INPUT_SIZE],
-        bitvec![u8, LocalBits; 0; INPUT_SIZE],
+        bitvec![u8, Lsb0; 0; INPUT_SIZE],
+        bitvec![u8, Lsb0; 0; INPUT_SIZE],
     ];
 
     // Index of the current buffer (toggles between 0 and 1)
@@ -87,9 +125,12 @@ pub async fn kbus_loop(
                 current_buffer = old; // Swap for next iteration
 
                 // Read the current state of all input channels into the current buffer
-                let mut reader = kbus.reader().context("failed to create K-Bus reader")?;
-                reader
+                #[cfg(kbus_hardware)]
+                kbus.reader().context("failed to create K-Bus reader")?
                     .read_bytes(0, buffers[current].as_raw_mut_slice())
+                    .context("failed to read from K-Bus")?;
+                #[cfg(not(kbus_hardware))]
+                read_inputs(&kbus, buffers[current].as_raw_mut_slice())
                     .context("failed to read from K-Bus")?;
 
                 // Compare current and previous buffer to detect changes
@@ -122,10 +163,13 @@ pub async fn kbus_loop(
                 info!(?event);
 
                 if usize::from(event.channel) < OUTPUT_SIZE {
-                    let mut writer = kbus.writer().context("failed to create K-Bus writer")?;
-                    writer
-                        .write_bool(event.channel as u32, event.value)
+                    #[cfg(kbus_hardware)]
+                    kbus.writer().context("failed to create K-Bus writer")?
+                        .write_bool(u32::from(event.channel), event.value)
                         .context("failed to write to K-Bus")?;
+                    #[cfg(not(kbus_hardware))]
+                    kbus.outputs_mut().write_bit(usize::from(event.channel), event.value)
+                        .context("failed to stage K-Bus output")?;
                 } else {
                     warn!(
                         "Ignoring output event for invalid channel {}: maximum supported channel is {}",
@@ -157,9 +201,10 @@ pub async fn kbus_task(
     kbus_output_rx: UnboundedReceiver<KBusEvent>,
     cancellation_token: CancellationToken,
 ) -> Result<(), anyhow::Error> {
-    let result = kbus_loop(input_tx, kbus_output_rx, cancellation_token.clone()).await;
-
-    cancellation_token.cancel();
-
-    result
+    let _cancel_on_exit = cancellation_token.clone().drop_guard();
+    #[cfg(kbus_hardware)]
+    let bus = KBus::new().context("failed to create K-Bus instance")?;
+    #[cfg(not(kbus_hardware))]
+    let (bus, _) = simulated_bus()?;
+    kbus_loop(bus, input_tx, kbus_output_rx, cancellation_token).await
 }

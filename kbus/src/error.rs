@@ -1,15 +1,15 @@
-//! # Error Handling
-//!
-//! This module defines the error types used across the **kbus** crate.
-//! It includes conversion utilities for the raw DAL return values as well as
-//! error types for string conversion and device-related issues.
+#[cfg(feature = "hardware")]
+use std::ffi::NulError;
+use std::result;
 
-use std::{ffi::NulError, result};
-
+#[cfg(feature = "hardware")]
+use kbus_sys as ffi;
 use thiserror::Error;
 
-use crate::ffi;
+#[cfg(feature = "simulated")]
+use crate::ImageError;
 
+#[cfg(feature = "hardware")]
 /// An enumeration of the possible result codes returned by DAL functions.
 #[repr(i32)]
 pub enum DalResult {
@@ -18,6 +18,7 @@ pub enum DalResult {
     NotUsed = ffi::DAL_NOTUSED.cast_signed(),
 }
 
+#[cfg(feature = "hardware")]
 impl From<i32> for DalResult {
     fn from(value: i32) -> DalResult {
         match value {
@@ -32,6 +33,7 @@ impl From<i32> for DalResult {
     }
 }
 
+#[cfg(feature = "hardware")]
 impl DalResult {
     pub(super) fn into_result(self) -> Result<()> {
         match self {
@@ -42,23 +44,36 @@ impl DalResult {
     }
 }
 
-/// Errors reported by hardware operations.
+/// Errors reported by K-Bus operations.
 #[derive(Debug, Error)]
 pub enum Error {
+    /// The requested bit lies outside the simulated rail.
+    #[cfg(feature = "simulated")]
+    #[error(transparent)]
+    Image(#[from] ImageError),
+    /// A panic interrupted device access. Create a fresh simulation.
+    #[cfg(feature = "simulated")]
+    #[error("simulated K-Bus state is poisoned")]
+    Poisoned,
     /// The function is not implemented by the device.
+    #[cfg(feature = "hardware")]
     #[error("function is not implemented by the device")]
     Unimplemented,
     /// A generic error returned from the DAL.
+    #[cfg(feature = "hardware")]
     #[error("Operation failed")]
     DalError,
     /// An interior nul byte was found in a string.
+    #[cfg(feature = "hardware")]
     #[error("interior nul byte found")]
     NulError,
     /// The specified device was not found.
+    #[cfg(feature = "hardware")]
     #[error("device not found")]
     DeviceNotFound,
 }
 
+#[cfg(feature = "hardware")]
 impl From<NulError> for Error {
     fn from(_: NulError) -> Error {
         Error::NulError

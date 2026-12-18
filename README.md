@@ -9,24 +9,24 @@ The packages keep their own versions and share one Cargo.lock.
 | --- | --- |
 | [kbus_mqtt_bridge](kbus_mqtt_bridge/) | MQTT bridge and its configuration and startup script |
 | [kbus](kbus/) | High-level K-Bus interface for the selected target |
-| [kbus-mock](kbus-mock/) | In-memory implementation for host builds |
+| [kbus-mock](kbus-mock/) | Legacy standalone mock with global state |
 | [kbus-sys](kbus-sys/) | WAGO DAL bindings for hardware builds |
 
 ## Host
 
 Run these commands from the workspace root with Rust 1.100 or newer on Linux.
-The default workspace member is the bridge. Its host build uses the mock
+The default workspace member is the bridge. Its host build uses simulation
 and requires no firmware SDK.
 
 ```bash
 cargo build
 cargo build --release
-cargo test --locked --features mock-kbus -- --test-threads=1
+task test
 ```
 
-Tests that change process environment variables run serially. To include
-all host packages use `cargo test --workspace --exclude kbus-sys -- --test-threads=1`.
-An unrestricted `--workspace` includes the hardware bindings directly.
+The bridge selects the `simulated` feature of `kbus` on the host. The
+library itself defaults to `hardware`. To test all host packages, run
+`cargo test --workspace --exclude kbus-sys --no-default-features --features kbus/simulated,mock-kbus`.
 
 The mock replaces K-Bus only. Running the bridge still uses real MQTT.
 Use an isolated broker for testing.
@@ -66,6 +66,6 @@ target selection for the duration of the command.
 | `task build:release` | Host release build |
 | `task build:arm` | Hardware debug build |
 | `task build:arm:release` | Hardware release build |
-| `task test` | Host bridge tests with the mock |
+| `task test` | Host library and bridge tests with simulation |
 | `task fmt` | Format all packages with installed nightly rustfmt |
 | `task deploy` | Build and copy the ARM release to the admin home directory without restarting the bridge |

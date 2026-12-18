@@ -353,7 +353,6 @@ name = "kbus"
 version = "0.1.0"
 dependencies = [
  "bitvec",
- "kbus-mock",
  "kbus-sys",
  "rstest",
  "thiserror",

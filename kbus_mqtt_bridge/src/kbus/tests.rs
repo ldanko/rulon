@@ -1,49 +1,43 @@
-use tokio::{sync::mpsc::unbounded_channel, time::sleep};
-use tokio_util::sync::CancellationToken;
+use tokio::{sync::mpsc::unbounded_channel, time::timeout};
 
 use super::*;
 
 #[tokio::test]
 async fn test_kbus_event_processing() {
-    // Setup channels for testing
     let (input_tx, mut input_rx) = unbounded_channel();
     let (output_tx, output_rx) = unbounded_channel();
-    let cancellation_token = CancellationToken::new();
+    let cancellation = CancellationToken::new();
+    let (mut bus, controller) = simulated_bus().unwrap();
+    let (observed_tx, mut observed_rx) = unbounded_channel();
+    bus.on_cycle(move |image| {
+        if image.outputs().read_bit(89).unwrap() {
+            observed_tx.send(()).unwrap();
+        }
+    })
+    .unwrap();
 
-    // Reset mock state before test
-    kbus::reset_state();
+    // Exercise both a full byte and the final partial byte.
+    controller.set_input_bit(5, true).unwrap();
+    controller.set_input_bit(89, true).unwrap();
+    let task = tokio::spawn(kbus_loop(bus, input_tx, output_rx, cancellation.clone()));
 
-    // Set an initial input bit in the mock
-    kbus::set_input_bit(5, true).unwrap();
-
-    // Start the KBUS task in the background
-    let task_handle = tokio::spawn(kbus_task(input_tx, output_rx, cancellation_token.clone()));
-
-    // Wait a bit to let the task initialize and read inputs
-    sleep(Duration::from_millis(15)).await;
-
-    // We should receive an event for bit 5 which was set to true
-    if let Some(event) = input_rx.recv().await {
-        assert_eq!(event.channel, 5);
-        assert!(event.value);
-    } else {
-        panic!("Expected to receive an event");
-    }
-
-    // Now send an output event
-    let output_event = KBusEvent {
-        channel: 10,
-        value: true,
-    };
-    output_tx.send(output_event).unwrap();
-
-    // Wait for the event to be processed
-    sleep(Duration::from_millis(15)).await;
-
-    // Check if the output was set correctly in the mock
-    assert!(kbus::get_output_bit(10).unwrap());
-
-    // Cleanup
-    cancellation_token.cancel();
-    let _ = task_handle.await;
+    timeout(Duration::from_secs(2), async {
+        for channel in [5, 89] {
+            let event = input_rx.recv().await.unwrap();
+            assert_eq!(event.channel, channel);
+            assert!(event.value);
+        }
+        output_tx
+            .send(KBusEvent {
+                channel: 89,
+                value: true,
+            })
+            .unwrap();
+        observed_rx.recv().await.unwrap();
+        assert!(controller.get_output_bit(89).unwrap());
+        cancellation.cancel();
+        task.await.unwrap().unwrap();
+    })
+    .await
+    .unwrap();
 }

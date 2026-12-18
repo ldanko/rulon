@@ -12,15 +12,15 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["hardware"]
+hardware = ["dep:kbus-sys"]
+simulated = []
+
 [dependencies]
 bitvec.workspace = true
+kbus-sys = { workspace = true, optional = true }
 thiserror.workspace = true
-
-[target.'cfg(not(kbus_hardware))'.dependencies]
-kbus-mock.workspace = true
-
-[target.'cfg(kbus_hardware)'.dependencies]
-kbus-sys.workspace = true
 
 [dev-dependencies]
 rstest.workspace = true

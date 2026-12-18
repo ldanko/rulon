@@ -30,7 +30,7 @@ tasks:
   test:
     desc: Run host tests with the simulated K-Bus
     cmds:
-      - env -u CARGO_BUILD_TARGET cargo test --locked -p kbus -p kbus_mqtt_bridge --features mock-kbus -- --test-threads=1
+      - env -u CARGO_BUILD_TARGET cargo test --locked -p kbus -p kbus_mqtt_bridge --no-default-features --features kbus/simulated,mock-kbus
 
   fmt:
     desc: Format all workspace packages with nightly rustfmt

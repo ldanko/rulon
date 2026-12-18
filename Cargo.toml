@@ -49,8 +49,7 @@ license = "MIT"
 repository = "https://github.com/ldanko/rulon"
 
 [workspace.dependencies]
-kbus = { path = "kbus", version = "0.1.0" }
-kbus-mock = { path = "kbus-mock", version = "0.1.0" }
+kbus = { path = "kbus", version = "0.1.0", default-features = false }
 kbus-sys = { path = "kbus-sys", version = "0.1.0" }
 anyhow = "1.0.105"
 bitvec = "1.1.1"
