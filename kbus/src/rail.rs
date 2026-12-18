@@ -1,4 +1,4 @@
-use crate::{ImageError, Module, ProcessData, ProcessRegion};
+use crate::{ImageError, Module, ProcessDataView, ProcessRegion};
 
 /// Validated module layout. Input and output addresses are independent.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +55,7 @@ fn extent(modules: &[Module], region: fn(&Module) -> ProcessRegion) -> Result<us
         end = r
             .offset_bits
             .checked_add(r.size_bits)
-            .filter(|&n| n <= ProcessData::MAX_BITS)
+            .filter(|&n| n <= ProcessDataView::MAX_BITS)
             .ok_or(ImageError::InvalidRegion(r))?;
     }
     Ok(end)

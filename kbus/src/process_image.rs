@@ -9,9 +9,14 @@ use crate::{ImageError, Module, ProcessRegion, Rail};
 #[cfg(test)]
 mod tests;
 
-/// Process image or module bits in least-significant-bit-first order.
-/// Borrow as `&ProcessData` for reads or `&mut ProcessData` for writes.
-pub type ProcessData = BitSlice<u8, Lsb0>;
+/// Owned input or output bits in least-significant-bit-first order.
+/// The length is fixed at creation. Borrows as [`ProcessDataView`].
+pub type ProcessData = BitBox<u8, Lsb0>;
+
+/// View of process image or module bits, like `str` for `String`.
+/// Use `&ProcessDataView` for reads or `&mut ProcessDataView` for writes.
+/// [`ProcessData::from_bitslice`] makes an owned copy.
+pub type ProcessDataView = BitSlice<u8, Lsb0>;
 
 // Rail validates the bounds. An empty direction has no meaningful offset.
 fn range(region: ProcessRegion) -> Range<usize> {
@@ -52,8 +57,8 @@ fn range(region: ProcessRegion) -> Range<usize> {
 #[derive(Clone, Debug)]
 pub struct ProcessImage {
     rail: Rail,
-    inputs: BitBox<u8, Lsb0>,
-    outputs: BitBox<u8, Lsb0>,
+    inputs: ProcessData,
+    outputs: ProcessData,
 }
 
 impl ProcessImage {
@@ -72,12 +77,12 @@ impl ProcessImage {
     }
 
     /// Input snapshot, addressed from bit zero of the input image.
-    pub fn inputs(&self) -> &ProcessData {
+    pub fn inputs(&self) -> &ProcessDataView {
         &self.inputs
     }
 
     #[cfg(feature = "simulated")]
-    pub(crate) fn inputs_mut(&mut self) -> &mut ProcessData {
+    pub(crate) fn inputs_mut(&mut self) -> &mut ProcessDataView {
         &mut self.inputs
     }
 
@@ -103,12 +108,12 @@ impl ProcessImage {
     }
 
     /// Desired outputs, without physical feedback.
-    pub fn outputs(&self) -> &ProcessData {
+    pub fn outputs(&self) -> &ProcessDataView {
         &self.outputs
     }
 
     /// Modify desired outputs using absolute addresses.
-    pub fn outputs_mut(&mut self) -> &mut ProcessData {
+    pub fn outputs_mut(&mut self) -> &mut ProcessDataView {
         &mut self.outputs
     }
 
@@ -150,18 +155,18 @@ impl ProcessImage {
 /// Module data with addresses relative to each region.
 #[derive(Debug)]
 pub struct ModuleView<'a> {
-    inputs: &'a ProcessData,
-    outputs: &'a ProcessData,
+    inputs: &'a ProcessDataView,
+    outputs: &'a ProcessDataView,
 }
 
 impl<'a> ModuleView<'a> {
     /// Input region, possibly empty.
-    pub fn inputs(&self) -> &'a ProcessData {
+    pub fn inputs(&self) -> &'a ProcessDataView {
         self.inputs
     }
 
     /// Desired output region, possibly empty.
-    pub fn outputs(&self) -> &'a ProcessData {
+    pub fn outputs(&self) -> &'a ProcessDataView {
         self.outputs
     }
 }
@@ -169,23 +174,23 @@ impl<'a> ModuleView<'a> {
 /// Module view with exclusive access to its outputs.
 #[derive(Debug)]
 pub struct ModuleViewMut<'a> {
-    inputs: &'a ProcessData,
-    outputs: &'a mut ProcessData,
+    inputs: &'a ProcessDataView,
+    outputs: &'a mut ProcessDataView,
 }
 
 impl<'a> ModuleViewMut<'a> {
     /// Input region, possibly empty.
-    pub fn inputs(&self) -> &'a ProcessData {
+    pub fn inputs(&self) -> &'a ProcessDataView {
         self.inputs
     }
 
     /// Desired output region, possibly empty.
-    pub fn outputs(&self) -> &ProcessData {
+    pub fn outputs(&self) -> &ProcessDataView {
         self.outputs
     }
 
     /// Modify this module's desired outputs.
-    pub fn outputs_mut(&mut self) -> &mut ProcessData {
+    pub fn outputs_mut(&mut self) -> &mut ProcessDataView {
         self.outputs
     }
 }

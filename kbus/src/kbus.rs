@@ -3,7 +3,7 @@ use crate::hardware::Hardware;
 #[cfg(feature = "simulated")]
 use crate::simulation::Simulation;
 use crate::{
-    ImageError, ModuleView, ModuleViewMut, ProcessData, ProcessImage, Rail,
+    ImageError, ModuleView, ModuleViewMut, ProcessDataView, ProcessImage, Rail,
     error::Result as BusResult,
 };
 
@@ -39,17 +39,17 @@ impl KBus {
     }
 
     /// Local input image, addressed from bit zero.
-    pub fn inputs(&self) -> &ProcessData {
+    pub fn inputs(&self) -> &ProcessDataView {
         self.image.inputs()
     }
 
     /// Local output requests. These do not confirm physical actuation.
-    pub fn outputs(&self) -> &ProcessData {
+    pub fn outputs(&self) -> &ProcessDataView {
         self.image.outputs()
     }
 
     /// Modify the local output image. Changes take effect on the next cycle.
-    pub fn outputs_mut(&mut self) -> &mut ProcessData {
+    pub fn outputs_mut(&mut self) -> &mut ProcessDataView {
         self.image.outputs_mut()
     }
 
