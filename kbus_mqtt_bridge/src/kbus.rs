@@ -4,20 +4,26 @@
 //! It handles bidirectional communication with digital I/O modules connected to the controller,
 //! providing a thread-safe way to read from and write to digital channels.
 
-use std::time::Duration;
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use bitvec::prelude::*;
 use kbus::KBus;
 #[cfg(not(kbus_hardware))]
 use kbus::{Controller, Module, ProcessRegion, Rail};
 use serde::{Deserialize, Serialize};
-use tokio::{
-    sync::mpsc::{UnboundedReceiver, UnboundedSender},
-    time::{MissedTickBehavior, interval},
+use tokio::sync::{
+    mpsc::{UnboundedReceiver, UnboundedSender, error::TryRecvError},
+    oneshot,
 };
 use tokio_util::sync::CancellationToken;
-use tracing::{error, info, info_span, instrument, warn};
+use tracing::info;
+
+#[cfg(kbus_hardware)]
+use crate::utils::{KBUS_MAINPRIO, SchedPolicy, configure_thread_scheduler};
 
 #[cfg(all(feature = "real-kbus", not(kbus_hardware)))]
 compile_error!("real-kbus requires the hardware environment. Source env-kbus.sh first.");
@@ -27,10 +33,6 @@ compile_error!("mock-kbus cannot be used with kbus_hardware.");
 #[cfg(all(test, not(kbus_hardware)))]
 mod tests;
 
-/// Maximum number of digital input channels to monitor
-const INPUT_SIZE: usize = 90;
-/// Maximum number of digital output channels
-const OUTPUT_SIZE: usize = 90;
 /// Duration between K-Bus cycles
 const KBUS_CYCLE: Duration = Duration::from_millis(10);
 
@@ -48,125 +50,168 @@ pub struct KBusEvent {
 
 #[cfg(not(kbus_hardware))]
 fn simulated_bus() -> anyhow::Result<(KBus, Controller)> {
+    const CHANNELS: usize = 90;
+
     // The bridge uses flat addresses. These synthetic modules only define spans.
     let rail = Rail::from_modules([
         Module {
             type_code: 0,
-            inputs: ProcessRegion::new(0, INPUT_SIZE),
+            inputs: ProcessRegion::new(0, CHANNELS),
             outputs: ProcessRegion::default(),
         },
         Module {
             type_code: 0,
             inputs: ProcessRegion::default(),
-            outputs: ProcessRegion::new(0, OUTPUT_SIZE),
+            outputs: ProcessRegion::new(0, CHANNELS),
         },
     ])?;
     Ok(KBus::simulated(rail))
 }
 
-async fn kbus_loop(
-    mut kbus: KBus,
-    input_tx: UnboundedSender<KBusEvent>,
-    mut kbus_output_rx: UnboundedReceiver<KBusEvent>,
-    cancellation_token: CancellationToken,
-) -> Result<(), anyhow::Error> {
+/// Opens the bus and logs the detected modules.
+///
+/// Call this from a thread with the default scheduling policy, because threads
+/// created by the DAL inherit it.
+///
+/// # Errors
+///
+/// Returns an error if the bus cannot be opened or its layout is invalid.
+pub fn open_bus() -> Result<KBus, anyhow::Error> {
+    #[cfg(kbus_hardware)]
+    let bus = KBus::new().context("failed to create K-Bus instance")?;
+    #[cfg(not(kbus_hardware))]
+    let (bus, _) = simulated_bus()?;
+    log_layout(&bus);
+    Ok(bus)
+}
+
+fn log_layout(kbus: &KBus) {
     let rail = kbus.rail();
     info!(
         simulated = !cfg!(kbus_hardware),
         modules = rail.modules().len(),
         input_bits = rail.input_bits(),
         output_bits = rail.output_bits(),
-        "starting K-Bus task"
+        "K-Bus opened"
     );
     for (index, module) in rail.modules().iter().enumerate() {
         info!(position = index + 1, ?module, "K-Bus module");
     }
+}
 
-    let mut interval = interval(KBUS_CYCLE);
-    interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+/// Returns the start of the next cycle and how long to sleep until then.
+///
+/// A late cycle moves the schedule instead of causing a burst of cycles.
+fn next_cycle(started: Instant, now: Instant) -> (Instant, Duration) {
+    let next = (started + KBUS_CYCLE).max(now);
+    (next, next - now)
+}
 
+/// Exchanges data with the bus until cancellation.
+///
+/// On hardware this runs under `SCHED_FIFO`. Do not log, access files or wait
+/// for other threads here. Tokio channels are deliberate: `try_recv` from the
+/// standard library can spin until a preempted sender finishes, which never
+/// happens on a single core when the receiver has a real-time priority.
+fn kbus_loop(
+    mut kbus: KBus,
+    input_tx: UnboundedSender<KBusEvent>,
+    mut kbus_output_rx: UnboundedReceiver<KBusEvent>,
+    cancellation_token: CancellationToken,
+) -> Result<(), anyhow::Error> {
     #[cfg(kbus_hardware)]
     kbus.start().context("failed to start K-Bus instance")?;
 
-    let mut previous = bitvec![u8, Lsb0; 0; INPUT_SIZE];
+    let mut previous = bitvec![u8, Lsb0; 0; kbus.inputs().len()];
+    let mut started = Instant::now();
 
-    // Main processing loop - runs until cancellation is requested
-    loop {
-        tokio::select! {
-            // Wait for next cycle (100 Hz frequency)
-            _ = interval.tick() => {
-                // Trigger a hardware bus cycle - reads inputs and writes outputs
-                kbus.trigger_bus_cycle()
-                    .context("failed to trigger K-Bus cycle")?;
-
-                let _in_span = info_span!("in").entered();
-
-                let current = kbus.inputs().get(..INPUT_SIZE)
-                    .context("K-Bus input image is too short")?;
-
-                // Reuse the old sample as the change mask.
-                previous ^= current;
-                for i in previous.iter_ones() {
-                    // Create and send event for changed channel
-                    let event = KBusEvent {
-                        channel: u16::try_from(i).context("K-Bus input index exceeds u16")?,
-                        value: current[i],
-                    };
-                    info!(?event);
-                    input_tx
-                        .send(event)
-                        .context("K-Bus input processing channel closed")?;
+    while !cancellation_token.is_cancelled() {
+        loop {
+            match kbus_output_rx.try_recv() {
+                Ok(event) => {
+                    // The MQTT side reports channels that the bus does not have.
+                    if let Some(mut output) = kbus.outputs_mut().get_mut(usize::from(event.channel))
+                    {
+                        *output = event.value;
+                    }
                 }
-                previous.copy_from_bitslice(current);
-            },
-            event = kbus_output_rx.recv() => {
-                let _out_span = info_span!("out").entered();
-
-                let Some(event) = event else {
-                    error!("K-Bus output channel closed");
-                    break;
-                };
-
-                info!(?event);
-
-                if usize::from(event.channel) < OUTPUT_SIZE {
-                    *kbus.outputs_mut().get_mut(usize::from(event.channel))
-                        .context("K-Bus output image is too short")? = event.value;
-                } else {
-                    warn!(
-                        "Ignoring output event for invalid channel {}: maximum supported channel is {}",
-                        event.channel,
-                        OUTPUT_SIZE - 1
-                    );
-                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => bail!("K-Bus output channel closed"),
             }
-            _ = cancellation_token.cancelled() => break,
         }
+
+        // Trigger a hardware bus cycle - reads inputs and writes outputs
+        kbus.trigger_bus_cycle()
+            .context("failed to trigger K-Bus cycle")?;
+
+        let current = kbus.inputs();
+
+        // Reuse the old sample as the change mask.
+        previous ^= current;
+        for i in previous.iter_ones() {
+            // Create and send event for changed channel
+            let event = KBusEvent {
+                channel: u16::try_from(i).context("K-Bus input index exceeds u16")?,
+                value: current[i],
+            };
+            input_tx
+                .send(event)
+                .context("K-Bus input processing channel closed")?;
+        }
+        previous.copy_from_bitslice(current);
+
+        let (next, idle) = next_cycle(started, Instant::now());
+        started = next;
+        thread::sleep(idle);
     }
     Ok(())
 }
 
-/// Entry point task function for KBUS communication.
+/// Starts K-Bus communication on a dedicated thread.
 ///
-/// This wrapper function provides instrumentation and error handling around the main
-/// KBUS implementation. It calls the `kbus_loop` function which handles the core
-/// KBUS operations, and manages error reporting and cancellation.
+/// On hardware the thread uses `SCHED_FIFO` with priority 40
+/// and the process needs the privilege to set it. The simulated bus runs with
+/// the default policy. The token is cancelled when the thread ends.
+///
+/// The returned receiver yields the result after the device is closed, or an
+/// error if the thread panicked.
 ///
 /// # Arguments
 ///
+/// * `bus` - Bus opened with [`open_bus`]
 /// * `input_tx` - Channel for sending input events detected on the KBUS to the application
 /// * `kbus_output_rx` - Channel for receiving output events from the application to write to KBUS
-/// * `cancellation_token` - Token to signal when this task should terminate
-#[instrument(name = "kbus", skip_all)]
-pub async fn kbus_task(
+/// * `cancellation_token` - Token to signal when this thread should terminate
+///
+/// # Errors
+///
+/// Returns an error if the operating system cannot create the thread.
+pub fn spawn_kbus(
+    bus: KBus,
     input_tx: UnboundedSender<KBusEvent>,
     kbus_output_rx: UnboundedReceiver<KBusEvent>,
     cancellation_token: CancellationToken,
-) -> Result<(), anyhow::Error> {
-    let _cancel_on_exit = cancellation_token.clone().drop_guard();
-    #[cfg(kbus_hardware)]
-    let bus = KBus::new().context("failed to create K-Bus instance")?;
-    #[cfg(not(kbus_hardware))]
-    let (bus, _) = simulated_bus()?;
-    kbus_loop(bus, input_tx, kbus_output_rx, cancellation_token).await
+) -> Result<oneshot::Receiver<Result<(), anyhow::Error>>, anyhow::Error> {
+    let (done_tx, done_rx) = oneshot::channel();
+
+    let run = move || {
+        // Stop the application however this thread ends, including a panic.
+        let _cancel_on_exit = cancellation_token.clone().drop_guard();
+
+        let run_bus = || {
+            #[cfg(kbus_hardware)]
+            configure_thread_scheduler(SchedPolicy::Fifo, KBUS_MAINPRIO)
+                .context("failed to set the K-Bus thread priority")?;
+            kbus_loop(bus, input_tx, kbus_output_rx, cancellation_token)
+        };
+        // The device is closed by now, so the process may exit after this.
+        // The application may have stopped waiting for the result.
+        let _ = done_tx.send(run_bus());
+    };
+
+    thread::Builder::new()
+        .name("kbus".to_owned())
+        .spawn(run)
+        .context("failed to spawn K-Bus thread")?;
+    Ok(done_rx)
 }

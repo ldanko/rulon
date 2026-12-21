@@ -87,6 +87,20 @@ The application validates all configuration values:
 - Keepalive: Must be between 5 seconds and 24 hours
 - Heartbeat interval: Must be 0 (disabled) or between 1 second and 1 hour
 
+## Threads and Priorities
+
+The K-Bus loop runs on its own thread named `kbus`. On the PFC200 it uses
+`SCHED_FIFO` with priority 40, so the process needs permission to set
+real-time priorities. Running it as root is sufficient. The bridge stops with
+an error if it cannot set the priority.
+
+MQTT and all other work use the default scheduling policy. Keep logging, file
+access and network operations out of the K-Bus thread. The host build with the
+simulated K-Bus needs no extra privileges.
+
+The process exits with code 1 after a runtime failure, such as a lost broker
+connection or a K-Bus error.
+
 ## Use Case Examples
 
 ### Industrial Applications

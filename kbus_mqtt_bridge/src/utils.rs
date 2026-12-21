@@ -4,6 +4,9 @@
 /// used throughout the application, particularly for scheduler settings.
 use std::io;
 
+#[cfg(test)]
+mod tests;
+
 /// Scheduling policies available for process scheduling.
 ///
 /// These correspond to the Linux scheduling policies defined in `sched.h`.
@@ -43,11 +46,16 @@ pub enum SchedPolicy {
 /// * `KBUS_MAINPRIO` - Priority level (40) for the main KBUS processing loop.
 pub const KBUS_MAINPRIO: i32 = 40;
 
-/// Configures the process scheduler with the specified policy and priority.
+/// Resets real-time scheduling to the default in threads created by the caller.
 ///
-/// This function sets the scheduling policy and priority for the current process
-/// using the Linux scheduler interface. It's typically used to set real-time
-/// priorities for time-critical operations like KBUS communication.
+/// The value comes from `linux/sched.h`. The `libc` crate lacks it for glibc.
+pub const SCHED_RESET_ON_FORK: i32 = 0x4000_0000;
+
+/// Configures the scheduling policy and priority of the calling thread.
+///
+/// Linux applies the setting to one thread. Other threads of the process keep
+/// their policy. [`SCHED_RESET_ON_FORK`] stops threads created later by the
+/// caller from inheriting a real-time policy.
 ///
 /// # Arguments
 ///
@@ -57,14 +65,14 @@ pub const KBUS_MAINPRIO: i32 = 40;
 /// # Errors
 ///
 /// May return an `io::Error` if the scheduler cannot be configured. Common error cases include:
-/// * Permission denied (EPERM) - The calling process lacks the required privileges
+/// * Permission denied (EPERM) - The calling thread lacks the required privileges
 /// * Invalid argument (EINVAL) - The specified policy or priority value is invalid
-pub fn configure_scheduler(policy: SchedPolicy, priority: i32) -> Result<(), io::Error> {
+pub fn configure_thread_scheduler(policy: SchedPolicy, priority: i32) -> Result<(), io::Error> {
     let s_param = libc::sched_param {
         sched_priority: priority,
     };
     // SAFETY: The initialized parameter remains readable for the synchronous call.
-    if unsafe { libc::sched_setscheduler(0, policy as i32, &s_param) } == -1 {
+    if unsafe { libc::sched_setscheduler(0, policy as i32 | SCHED_RESET_ON_FORK, &s_param) } == -1 {
         Err(io::Error::last_os_error())
     } else {
         Ok(())

@@ -108,6 +108,7 @@ struct MqttEventLoop {
     event_loop: EventLoop,
     topic_prefix: String,
     kbus_output: UnboundedSender<KBusEvent>,
+    output_count: usize,
 }
 
 impl MqttEventLoop {
@@ -115,11 +116,13 @@ impl MqttEventLoop {
         event_loop: EventLoop,
         topic_prefix: String,
         kbus_output: UnboundedSender<KBusEvent>,
+        output_count: usize,
     ) -> MqttEventLoop {
         MqttEventLoop {
             event_loop,
             topic_prefix,
             kbus_output,
+            output_count,
         }
     }
 
@@ -141,6 +144,14 @@ impl MqttEventLoop {
                         info!(topic, payload);
                     } else {
                         info!(topic, ?payload);
+                    }
+                    if usize::from(channel) >= self.output_count {
+                        warn!(
+                            channel,
+                            output_count = self.output_count,
+                            "Ignoring output event for a channel that the K-Bus does not have"
+                        );
+                        return Ok(());
                     }
                     let event = KBusEvent { channel, value };
                     self.kbus_output
@@ -277,6 +288,7 @@ pub async fn mqtt_client_task_impl(
     mqtt_options: MqttOptions,
     input_events: UnboundedReceiver<KBusEvent>,
     kbus_output: UnboundedSender<KBusEvent>,
+    output_count: usize,
     heartbeat_interval: Duration,
     cancellation_token: CancellationToken,
 ) -> Result<(), anyhow::Error> {
@@ -285,8 +297,12 @@ pub async fn mqtt_client_task_impl(
         .subscribe(format!("{topic_prefix}/output/+"), QoS::ExactlyOnce)
         .await?;
 
-    let mut mqtt_subscriber =
-        MqttEventLoop::new(event_loop, topic_prefix.clone(), kbus_output.clone());
+    let mut mqtt_subscriber = MqttEventLoop::new(
+        event_loop,
+        topic_prefix.clone(),
+        kbus_output.clone(),
+        output_count,
+    );
     let mqtt_publisher = MqttPublisher::new(client, topic_prefix.clone());
 
     mqtt_publisher
@@ -319,6 +335,7 @@ pub async fn mqtt_client_task(
     mqtt_options: MqttOptions,
     input_events: UnboundedReceiver<KBusEvent>,
     kbus_output: UnboundedSender<KBusEvent>,
+    output_count: usize,
     heartbeat_interval: Duration,
     cancellation_token: CancellationToken,
 ) -> Result<(), anyhow::Error> {
@@ -327,6 +344,7 @@ pub async fn mqtt_client_task(
         mqtt_options,
         input_events,
         kbus_output,
+        output_count,
         heartbeat_interval,
         cancellation_token.clone(),
     )

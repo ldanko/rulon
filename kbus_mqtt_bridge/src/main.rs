@@ -1,15 +1,14 @@
-use std::{env, error::Error, path::PathBuf, time::Duration};
+use std::{env, error::Error, path::PathBuf, process::ExitCode, time::Duration};
 
 use anyhow::Context;
 use kbus_mqtt_bridge::{
     config::Config,
-    kbus::kbus_task,
+    kbus::{open_bus, spawn_kbus},
     mqtt::mqtt_client_task,
-    utils::{KBUS_MAINPRIO, SchedPolicy, configure_scheduler},
 };
 use pnet::datalink;
 use rumqttc::{LastWill, MqttOptions, QoS};
-use tokio::{signal, sync::mpsc::unbounded_channel, task};
+use tokio::{signal, sync::mpsc::unbounded_channel};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 use tracing_subscriber::{EnvFilter, fmt};
@@ -69,17 +68,16 @@ async fn app(config: Config) -> Result<(), anyhow::Error> {
     let (input_tx, input_rx) = unbounded_channel();
     let (kbus_output_tx, kbus_output_rx) = unbounded_channel();
 
-    let kbus_task_handle = task::spawn(kbus_task(
-        input_tx,
-        kbus_output_rx,
-        cancellation_token.clone(),
-    ));
+    let bus = open_bus()?;
+    let output_count = bus.outputs().len();
+    let kbus_done = spawn_kbus(bus, input_tx, kbus_output_rx, cancellation_token.clone())?;
 
     let mqtt_task_handle = tokio::spawn(mqtt_client_task(
         topic_prefix.clone(),
         mqtt_options.clone(),
         input_rx,
         kbus_output_tx.clone(),
+        output_count,
         Duration::from_secs(60),
         cancellation_token.clone(),
     ));
@@ -97,10 +95,10 @@ async fn app(config: Config) -> Result<(), anyhow::Error> {
         _ = cancellation_token.cancelled() => {}
     }
 
-    kbus_task_handle
+    kbus_done
         .await
-        .context("failed to join K-Bus task")?
-        .context("K-Bus task failed")?;
+        .context("K-Bus thread panicked")?
+        .context("K-Bus thread failed")?;
 
     mqtt_task_handle
         .await
@@ -111,7 +109,7 @@ async fn app(config: Config) -> Result<(), anyhow::Error> {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
+async fn main() -> Result<ExitCode, Box<dyn Error>> {
     let filter = env::var("RUST_LOG").unwrap_or_else(|_| "info,kbus_mqtt_bridge=info".into());
     fmt().with_env_filter(EnvFilter::new(filter)).init();
 
@@ -119,12 +117,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     if args.iter().any(|arg| arg == "-h" || arg == "--help") {
         print_help();
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
 
     if args.iter().any(|arg| arg == "-v" || arg == "--version") {
         println!("KBUS MQTT Bridge v{}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
+        return Ok(ExitCode::SUCCESS);
     }
 
     let config_path = args
@@ -136,13 +134,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let config = Config::load(config_path)?;
     info!(?config);
 
-    // switch to RT Priority
-    configure_scheduler(SchedPolicy::Fifo, KBUS_MAINPRIO)
-        .context("failed to set scheduler priority")?;
-
     if let Err(err) = app(config).await {
         error!(error = format!("{err:#}"));
+        return Ok(ExitCode::FAILURE);
     }
 
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
