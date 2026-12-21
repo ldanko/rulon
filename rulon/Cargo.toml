@@ -18,7 +18,9 @@ anyhow.workspace = true
 axum.workspace = true
 rmcp.workspace = true
 rust-embed.workspace = true
+schemars.workspace = true
 serde.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
 tokio-util.workspace = true
@@ -35,3 +37,5 @@ kbus = { workspace = true, features = ["simulated"] }
 
 [dev-dependencies]
 rstest.workspace = true
+serde_json.workspace = true
+tower.workspace = true

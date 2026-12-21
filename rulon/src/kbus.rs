@@ -24,6 +24,8 @@ use tokio::sync::{
 use tokio_util::sync::CancellationToken;
 use tracing::info;
 
+use crate::{config::DevicesConfig, devices::Devices};
+
 #[cfg(all(test, not(kbus_hardware)))]
 mod tests;
 
@@ -43,13 +45,23 @@ pub struct Snapshot {
     pub outputs: ProcessData,
 }
 
-/// Request to change the state of an input. An unknown number has no effect.
-#[derive(Debug)]
-pub struct InputChange {
-    /// Zero-based input number
-    pub number: usize,
-    /// Requested state
-    pub value: bool,
+/// Request from the application to the loop. An unknown number has no effect.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    /// Changes the state of an input as if its switch had changed.
+    SetInput {
+        /// Zero-based input number
+        number: usize,
+        /// Requested state
+        value: bool,
+    },
+    /// Turns a light on or off.
+    SetLight {
+        /// Zero-based number of the output that controls the light
+        output: usize,
+        /// Requested state
+        on: bool,
+    },
 }
 
 #[cfg(not(kbus_hardware))]
@@ -124,7 +136,8 @@ fn set_realtime_priority() -> Result<(), io::Error> {
 /// in the middle of sending.
 fn run(
     mut bus: KBus,
-    mut input_rx: UnboundedReceiver<InputChange>,
+    mut devices: Devices,
+    mut command_rx: UnboundedReceiver<Command>,
     snapshot_tx: &UnboundedSender<Snapshot>,
     cancellation: &CancellationToken,
 ) -> Result<(), anyhow::Error> {
@@ -147,9 +160,22 @@ fn run(
                 inputs.set(number, value);
             }
         }
-        while let Ok(InputChange { number, value }) = input_rx.try_recv() {
-            if let Some(mut input) = inputs.get_mut(number) {
-                input.set(value);
+        devices.update(&inputs, bus.outputs_mut());
+
+        // Each command works on the state left by the previous one.
+        while let Ok(command) = command_rx.try_recv() {
+            match command {
+                Command::SetInput { number, value } => {
+                    if let Some(mut input) = inputs.get_mut(number) {
+                        input.set(value);
+                    }
+                    devices.update(&inputs, bus.outputs_mut());
+                }
+                Command::SetLight { output, on } => {
+                    if let Some(mut output) = bus.outputs_mut().get_mut(output) {
+                        output.set(on);
+                    }
+                }
             }
         }
 
@@ -188,11 +214,13 @@ fn run(
 /// Returns an error if the operating system cannot create the thread.
 pub fn spawn(
     bus: KBus,
-    input_rx: UnboundedReceiver<InputChange>,
+    devices: &DevicesConfig,
+    command_rx: UnboundedReceiver<Command>,
     snapshot_tx: UnboundedSender<Snapshot>,
     cancellation: CancellationToken,
 ) -> Result<oneshot::Receiver<Result<(), anyhow::Error>>, anyhow::Error> {
     let (done_tx, done_rx) = oneshot::channel();
+    let devices = Devices::new(devices);
 
     let thread = move || {
         // Stop the application however this thread ends, including a panic.
@@ -201,9 +229,9 @@ pub fn spawn(
         #[cfg(kbus_hardware)]
         let result = set_realtime_priority()
             .context("failed to set the K-Bus thread priority")
-            .and_then(|()| run(bus, input_rx, &snapshot_tx, &cancellation));
+            .and_then(|()| run(bus, devices, command_rx, &snapshot_tx, &cancellation));
         #[cfg(not(kbus_hardware))]
-        let result = run(bus, input_rx, &snapshot_tx, &cancellation);
+        let result = run(bus, devices, command_rx, &snapshot_tx, &cancellation);
 
         // The device is closed by now, so the process may exit after this.
         // The application may have stopped waiting for the result.

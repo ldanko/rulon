@@ -1,0 +1,11 @@
+# Example devices. Channel numbers start at zero, separately for inputs and
+# outputs.
+
+[[lights]]
+id = "gabinet_glowne"
+name = "Światło główne"
+# Optional
+area = "Gabinet"
+output = 50
+# Optional input with a momentary push button. Each press toggles the light.
+input = 13

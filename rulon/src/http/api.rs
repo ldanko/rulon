@@ -1,0 +1,132 @@
+//! JSON API and event stream
+
+use std::time::Duration;
+
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    http::StatusCode,
+    response::{
+        IntoResponse, Response,
+        sse::{Event, KeepAlive, Sse},
+    },
+    routing::{get, put},
+};
+use serde::{Deserialize, Serialize};
+use tokio_stream::{Stream, StreamExt};
+
+use crate::{
+    app::{App, AppError},
+    http::{Bit, Image, Lights},
+};
+
+/// How often an idle event stream sends `ping`. The panel uses it to detect
+/// a lost connection.
+const PING_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Requested state of a light.
+#[derive(Debug, Deserialize)]
+struct LightRequest {
+    on: bool,
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let status = match self {
+            AppError::UnknownInput(_) | AppError::UnknownOutput(_) | AppError::UnknownLight(_) => {
+                StatusCode::NOT_FOUND
+            }
+            AppError::Stopped => StatusCode::SERVICE_UNAVAILABLE,
+        };
+        (status, self.to_string()).into_response()
+    }
+}
+
+async fn inputs(State(app): State<App>) -> Json<Image> {
+    Json(Image(app.inputs()))
+}
+
+async fn input(State(app): State<App>, Path(number): Path<usize>) -> Result<Json<Bit>, AppError> {
+    Ok(Json(Bit(app.input(number)?)))
+}
+
+async fn set_input(
+    State(app): State<App>,
+    Path(number): Path<usize>,
+    Json(Bit(value)): Json<Bit>,
+) -> Result<StatusCode, AppError> {
+    app.set_input(number, value)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn outputs(State(app): State<App>) -> Json<Image> {
+    Json(Image(app.outputs()))
+}
+
+async fn output(State(app): State<App>, Path(number): Path<usize>) -> Result<Json<Bit>, AppError> {
+    Ok(Json(Bit(app.output(number)?)))
+}
+
+async fn lights(State(app): State<App>) -> Json<Lights> {
+    Json(Lights {
+        lights: app.lights(),
+    })
+}
+
+async fn set_light(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(LightRequest { on }): Json<LightRequest>,
+) -> Result<StatusCode, AppError> {
+    app.set_light(&id, on)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Sends a part of the state after connecting and when it changes.
+fn state_events<T>(
+    app: App,
+    name: &'static str,
+    state: impl Fn(&App) -> T,
+) -> impl Stream<Item = Result<Event, axum::Error>>
+where
+    T: PartialEq + Serialize,
+{
+    let mut sent = None;
+    app.changes().filter_map(move |()| {
+        let latest = Some(state(&app));
+        if latest == sent {
+            return None;
+        }
+        let event = Event::default().event(name).json_data(&latest);
+        sent = latest;
+        Some(event)
+    })
+}
+
+/// Sends all inputs, outputs and lights after connecting. Later sends the whole
+/// group in which something has changed. A slow client skips intermediate
+/// states.
+async fn events(State(app): State<App>) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
+    let inputs = state_events(app.clone(), "input", |app| Image(app.inputs()));
+    let outputs = state_events(app.clone(), "output", |app| Image(app.outputs()));
+    let lights = state_events(app, "lights", |app| Lights {
+        lights: app.lights(),
+    });
+    Sse::new(inputs.merge(outputs).merge(lights)).keep_alive(
+        KeepAlive::new()
+            .interval(PING_INTERVAL)
+            .event(Event::default().event("ping").data("")),
+    )
+}
+
+/// Creates the routes of the API.
+pub fn router() -> Router<App> {
+    Router::new()
+        .route("/api/v1/events", get(events))
+        .route("/api/v1/io/input", get(inputs))
+        .route("/api/v1/io/input/{number}", get(input).put(set_input))
+        .route("/api/v1/io/output", get(outputs))
+        .route("/api/v1/io/output/{number}", get(output))
+        .route("/api/v1/lights", get(lights))
+        .route("/api/v1/lights/{id}", put(set_light))
+}

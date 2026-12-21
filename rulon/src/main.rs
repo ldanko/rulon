@@ -1,19 +1,24 @@
 //! Home automation application for the WAGO PFC200
 
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{env, path::PathBuf, process::ExitCode, sync::Arc};
 
 use anyhow::{Context, bail};
 use tokio::{
-    signal::{self, unix::SignalKind},
+    signal::unix::{self, SignalKind},
     sync::mpsc::unbounded_channel,
 };
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 use tracing_subscriber::{EnvFilter, fmt};
 
-use crate::config::Config;
+use crate::{
+    app::App,
+    config::{Config, DevicesConfig},
+};
 
+mod app;
 mod config;
+mod devices;
 mod http;
 mod kbus;
 
@@ -28,33 +33,47 @@ fn load_config() -> Result<Config, anyhow::Error> {
     }
 }
 
+/// Cancels the token after SIGINT or SIGTERM.
+fn cancel_on_signal(cancellation: CancellationToken) -> Result<(), anyhow::Error> {
+    let mut interrupt =
+        unix::signal(SignalKind::interrupt()).context("failed to set up the SIGINT handler")?;
+    let mut terminate =
+        unix::signal(SignalKind::terminate()).context("failed to set up the SIGTERM handler")?;
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+        cancellation.cancel();
+    });
+    Ok(())
+}
+
 async fn run() -> Result<(), anyhow::Error> {
     let config = load_config()?;
     info!(?config);
 
-    let mut terminate = signal::unix::signal(SignalKind::terminate())
-        .context("failed to set up the SIGTERM handler")?;
     let cancellation = CancellationToken::new();
-    let (input_tx, input_rx) = unbounded_channel();
+    cancel_on_signal(cancellation.clone())?;
+    let (command_tx, command_rx) = unbounded_channel();
     let (snapshot_tx, snapshots) = unbounded_channel();
 
     let bus = kbus::open_bus()?;
-    let bus_done = kbus::spawn(bus, input_rx, snapshot_tx, cancellation.clone())?;
+    let devices = Arc::new(DevicesConfig::load(&config.devices, bus.rail())?);
+    let bus_done = kbus::spawn(bus, &devices, command_rx, snapshot_tx, cancellation.clone())?;
 
-    tokio::spawn(async move {
-        // The bus loop keeps working without the panel.
-        if let Err(err) = http::serve(config.http, input_tx, snapshots).await {
-            error!(error = format!("{err:#}"), "Web panel failed");
-        }
-    });
-
-    tokio::select! {
-        result = signal::ctrl_c() => result.context("failed to listen for Ctrl+C")?,
-        _ = terminate.recv() => {}
-        () = cancellation.cancelled() => {}
+    // `None` means that the bus loop has ended. `bus_done` below returns its error.
+    if let Some(app) = App::start(devices, command_tx, snapshots).await {
+        tokio::spawn(async move {
+            // The bus loop keeps working without the server.
+            if let Err(err) = http::serve(config.http, app).await {
+                error!(error = format!("{err:#}"), "HTTP server failed");
+            }
+        });
     }
+
+    cancellation.cancelled().await;
     info!("Shutting down");
-    cancellation.cancel();
 
     bus_done
         .await

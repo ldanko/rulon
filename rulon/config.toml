@@ -1,5 +1,8 @@
 # Example configuration. Every setting is optional.
 
+# File with the devices, relative to the working directory
+devices = "devices.toml"
+
 [http]
 # Address and port to listen on. The default is all IPv4 interfaces, port 8080.
 listen = "0.0.0.0:8080"
