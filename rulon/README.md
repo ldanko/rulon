@@ -11,6 +11,21 @@ can use K-Bus, so the two cannot run on a controller at the same time.
 **Do not run this version on a controller in use.** It takes over K-Bus and
 turns all outputs off.
 
+## Development environment
+
+Enter the Nix environment in the workspace root before you work on the project:
+
+```bash
+nix develop
+```
+
+It provides Node.js for the panel and Playwright with Chromium that runs without
+a window. Rust and the WAGO toolchain come from the system. Without Nix, use
+your own Node.js 20.19 or 22.12 and newer.
+
+If Nix reports disabled features, add
+`experimental-features = nix-command flakes` to `~/.config/nix/nix.conf`.
+
 ## Running on the host
 
 The host build simulates K-Bus. Click an input in the panel to change it.
@@ -21,10 +36,21 @@ cargo run -p rulon
 ```
 
 Run the commands from the workspace root in two terminals and open the address
-printed by Vite. The panel needs Node.js 20.19 or 22.12 and newer.
+printed by Vite.
 
 Vite listens only on localhost. To open the panel from another machine, start
 it with `npm run dev -- --host` and use the IP address of the host.
+
+### Screenshots without a display
+
+With Rulon running, take a screenshot of the panel:
+
+```bash
+playwright screenshot --viewport-size 390,844 --color-scheme dark \
+  --wait-for-timeout 1000 http://127.0.0.1:8080/ /tmp/panel.png
+```
+
+Scripts can load Playwright with `require("playwright-core")`.
 
 ## Release build
 
