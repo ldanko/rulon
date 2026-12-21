@@ -2,20 +2,23 @@
 
 Rust Local Orchestration of Nodes
 
-This workspace contains the existing MQTT bridge and its K-Bus libraries.
-The packages keep their own versions and share one Cargo.lock.
+This workspace contains the Rulon application, the older MQTT bridge that it
+will replace, and their K-Bus libraries. The packages keep their own versions
+and share one Cargo.lock.
 
 | Package | Purpose |
 | --- | --- |
-| [kbus_mqtt_bridge](kbus_mqtt_bridge/) | MQTT bridge and its configuration and startup script |
+| [rulon](rulon/) | Home automation application with a web panel, API and MCP server |
+| [panel](panel/) | Web panel embedded in Rulon |
+| [kbus_mqtt_bridge](kbus_mqtt_bridge/) | Legacy MQTT bridge and its configuration and startup script |
 | [kbus](kbus/) | High-level K-Bus interface for the selected target |
 | [kbus-sys](kbus-sys/) | WAGO DAL bindings for hardware builds |
 
 ## Host
 
 Run these commands from the workspace root with Rust 1.100 or newer on Linux.
-The default workspace member is the bridge. Its host build uses simulation
-and requires no firmware SDK.
+The default workspace member is the bridge. Add `-p rulon` to build Rulon. The
+host build uses simulation and requires no firmware SDK.
 
 ```bash
 cargo build
@@ -65,7 +68,9 @@ target selection for the duration of the command.
 | `task build:release` | Host release build |
 | `task build:arm` | Hardware debug build |
 | `task build:arm:release` | Hardware release build |
-| `task test` | Host library and bridge tests with simulation |
+| `task rulon:build:release` | Rulon host release build with the web panel |
+| `task rulon:build:arm:release` | Rulon hardware release build with the web panel |
+| `task test` | Host library and application tests with simulation |
 | `task fmt` | Format all packages with installed nightly rustfmt |
 | `task deploy` | Build and copy the ARM release to the admin home directory without restarting the bridge |
 

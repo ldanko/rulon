@@ -21,6 +21,25 @@ tasks:
     cmds:
       - bash -ec 'source env-kbus.sh && cargo build --locked --features real-kbus --release'
 
+  rulon:panel:
+    desc: Build the web panel embedded in Rulon release binaries
+    dir: panel
+    cmds:
+      - npm ci
+      - npm run build
+
+  rulon:build:release:
+    desc: Build the release host Rulon with the simulated K-Bus
+    deps: [rulon:panel]
+    cmds:
+      - env -u CARGO_BUILD_TARGET cargo build --locked -p rulon --release
+
+  rulon:build:arm:release:
+    desc: Build the release Rulon for PFC200 G2 FW32
+    deps: [rulon:panel]
+    cmds:
+      - bash -ec 'source env-kbus.sh && cargo build --locked -p rulon --release'
+
   deploy:
     desc: Stage the ARM release binary in the admin home directory without restarting the bridge
     deps: [build:arm:release]
@@ -30,7 +49,7 @@ tasks:
   test:
     desc: Run host tests with the simulated K-Bus
     cmds:
-      - env -u CARGO_BUILD_TARGET cargo test --locked -p kbus -p kbus_mqtt_bridge --no-default-features --features kbus/simulated,mock-kbus
+      - env -u CARGO_BUILD_TARGET cargo test --locked -p kbus -p kbus_mqtt_bridge -p rulon --no-default-features --features kbus/simulated,mock-kbus
 
   fmt:
     desc: Format all workspace packages with nightly rustfmt
