@@ -16,7 +16,7 @@ fn light(output: usize, input: Option<usize>) -> LightConfig {
 fn press_toggles_every_light_with_this_input() {
     // The light on output 3 has no button.
     let lights = [light(2, Some(1)), light(5, Some(1)), light(3, None)];
-    let mut controls = LightControls::new(&lights);
+    let mut lights = Lights::new(&lights);
     let mut inputs = bitbox![u8, Lsb0; 0; 8];
     let mut outputs = bitbox![u8, Lsb0; 0; 8];
     // The light on output 5 is already on.
@@ -26,7 +26,7 @@ fn press_toggles_every_light_with_this_input() {
         .into_iter()
         .map(|pressed| {
             inputs.set(1, pressed);
-            controls.update(&inputs, &mut outputs);
+            lights.update(&inputs, &mut outputs);
             outputs.iter_ones().collect()
         })
         .collect();

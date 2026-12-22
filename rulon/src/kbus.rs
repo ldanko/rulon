@@ -9,6 +9,7 @@
 #[cfg(kbus_hardware)]
 use std::io;
 use std::{
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -36,16 +37,19 @@ const CYCLE: Duration = Duration::from_millis(10);
 #[cfg(kbus_hardware)]
 const PRIORITY: i32 = 40;
 
-/// State of all channels after a bus cycle.
+/// State of all channels and devices after a bus cycle.
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     /// Inputs as last changed by the bus or the application
     pub inputs: ProcessData,
     /// Requested outputs. The hardware does not confirm them.
     pub outputs: ProcessData,
+    /// Devices that work on these channels
+    pub devices: Arc<DevicesConfig>,
 }
 
-/// Request from the application to the loop. An unknown number has no effect.
+/// Request from the application to the loop. An unknown number or identifier has
+/// no effect.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// Changes the state of an input as if its switch had changed.
@@ -57,11 +61,13 @@ pub enum Command {
     },
     /// Turns a light on or off.
     SetLight {
-        /// Zero-based number of the output that controls the light
-        output: usize,
+        /// Identifier of the light
+        id: String,
         /// Requested state
         on: bool,
     },
+    /// Replaces all devices.
+    ReplaceDevices(Devices),
 }
 
 #[cfg(not(kbus_hardware))]
@@ -171,22 +177,24 @@ fn run(
                     }
                     devices.update(&inputs, bus.outputs_mut());
                 }
-                Command::SetLight { output, on } => {
-                    if let Some(mut output) = bus.outputs_mut().get_mut(output) {
-                        output.set(on);
-                    }
+                Command::SetLight { id, on } => devices.set_light(&id, on, bus.outputs_mut()),
+                Command::ReplaceDevices(latest) => {
+                    devices.replace(latest, &inputs, bus.outputs_mut());
                 }
             }
         }
 
         // The first cycle always reports the state.
         let changed = previous.as_ref().is_none_or(|previous| {
-            previous.inputs != inputs || previous.outputs.as_bitslice() != bus.outputs()
+            previous.inputs != inputs
+                || previous.outputs.as_bitslice() != bus.outputs()
+                || !Arc::ptr_eq(&previous.devices, devices.config())
         });
         if changed {
             let snapshot = Snapshot {
                 inputs: inputs.clone(),
                 outputs: ProcessData::from_bitslice(bus.outputs()),
+                devices: devices.config().clone(),
             };
             previous = Some(snapshot.clone());
             // The bus must keep running if the panel is gone.
@@ -214,13 +222,12 @@ fn run(
 /// Returns an error if the operating system cannot create the thread.
 pub fn spawn(
     bus: KBus,
-    devices: &DevicesConfig,
+    devices: Devices,
     command_rx: UnboundedReceiver<Command>,
     snapshot_tx: UnboundedSender<Snapshot>,
     cancellation: CancellationToken,
 ) -> Result<oneshot::Receiver<Result<(), anyhow::Error>>, anyhow::Error> {
     let (done_tx, done_rx) = oneshot::channel();
-    let devices = Devices::new(devices);
 
     let thread = move || {
         // Stop the application however this thread ends, including a panic.

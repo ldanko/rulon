@@ -29,6 +29,7 @@ If Nix reports disabled features, add
 
 The host build simulates K-Bus. Click an input in the panel to change it. With
 the example [devices](devices.toml), input 13 is the push button of a light.
+Editing lights in the panel overwrites this example file.
 
 ```bash
 (cd rulon && cargo run)
@@ -75,8 +76,19 @@ Devices are in a separate file, by default `devices.toml` in the working
 directory. Set another path with `devices` in the configuration. Without the
 file there are no devices. See the [example](devices.toml).
 
-Rulon refuses to start if two devices have the same `id` or output, or if
-a channel does not exist. Several lights may share an input.
+Add, edit and delete lights in the panel, through the API or with MCP. Rulon
+checks a change, saves the whole file and applies it without a restart. Other
+lights keep working. An output that no light uses anymore is turned off. The
+user running Rulon needs write access to the directory of the file.
+
+Saving removes comments from the file. Stop Rulon before editing the file by
+hand, because the next change in the panel overwrites it.
+
+The same rules apply to the file and to changes. Two devices cannot have the
+same `id` or output, the channels must exist and names cannot be empty. An `id`
+consists of lowercase letters `a-z`, digits and single underscores between
+them, like an entity ID in Home Assistant. Several lights may share an input.
+Rulon refuses to start with an invalid file.
 
 A light with an `input` toggles when the push button on it is pressed. Holding
 and releasing the button has no effect, and neither has a button that is held
@@ -85,6 +97,19 @@ during startup.
 ### Logging
 
 `RUST_LOG` sets the log level. The default is `info`.
+
+## Panel languages
+
+The panel uses the first language of the browser that it has, or English. Names
+of lights and areas are shown as entered. The API, MCP and logs are in English.
+
+All texts of the panel are in `panel/src/locales`, one JSON file for each
+language in the [i18next format]. Do not write texts directly in the code. To
+add a language, copy `en.json` to a file named with the language code, such as
+`de.json`, translate the values and build the panel. A missing text is shown in
+English.
+
+[i18next format]: https://www.i18next.com/misc/json-format
 
 ## Panel, API and MCP
 
@@ -98,15 +123,33 @@ The server has no login. Access to it is controlled by the network.
 | `PUT /api/v1/io/input/{number}` | Changes an input, body `0` or `1` |
 | `GET /api/v1/io/output` | Requested state of all outputs |
 | `GET /api/v1/io/output/{number}` | Requested state of an output |
-| `GET /api/v1/lights` | State of all lights |
+| `GET /api/v1/lights` | Configuration and state of all lights |
+| `POST /api/v1/lights` | Adds a light, body as in the example below |
 | `PUT /api/v1/lights/{id}` | Turns a light on or off, body `{"on": true}` |
+| `PUT /api/v1/lights/{id}/config` | Replaces the configuration of a light, which may change its `id` |
+| `DELETE /api/v1/lights/{id}` | Deletes a light |
 | `GET /api/v1/events` | Server-sent events `input`, `output` and `lights`, each with the full state after changes |
 | `/mcp` | MCP server (Streamable HTTP) |
 
 The MCP server has the same operations, except for the event stream.
-`list_lights` and `set_light` control the lights. `list_io_inputs`,
+`list_lights` and `set_light` control the lights. `add_light`, `update_light`
+and `delete_light` change their configuration. `list_io_inputs`,
 `get_io_input`, `set_io_input`, `list_io_outputs` and `get_io_output` give
 access to raw I/O.
+
+The configuration of a light has the same fields as the device file. `area` and
+`input` are optional:
+
+```json
+{"id": "office_main", "name": "Main", "area": "Office", "output": 50, "input": 13}
+```
+
+An invalid setting gives status 422 and the reason. `code` is `invalid`,
+`missing` for a channel that does not exist, or `taken`:
+
+```json
+{"field": "output", "code": "taken", "message": "light \"desk\": output 50 belongs to \"office_main\""}
+```
 
 A client changes an input as if its switch had changed. This works the same on
 the PFC200 and on the host. The state stays until the switch changes or a client

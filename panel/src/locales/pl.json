@@ -1,0 +1,58 @@
+{
+  "title": "Panel PFC200",
+  "connection": {
+    "connected": "Połączono",
+    "connecting": "Łączenie…",
+    "lost": "Brak połączenia, stany nieaktualne"
+  },
+  "state": {
+    "on": "wł.",
+    "off": "wył.",
+    "failed": "Nie udało się zmienić stanu: {{name}}"
+  },
+  "io": {
+    "input": "wejście {{number}}",
+    "inputs": "Wejścia",
+    "outputs": "Wyjścia"
+  },
+  "light": {
+    "add": "Dodaj światło",
+    "edit": "Edytuj",
+    "editNamed": "Edytuj: {{name}}",
+    "noArea": "Bez obszaru"
+  },
+  "form": {
+    "newLight": "Nowe światło",
+    "editLight": "Edycja światła",
+    "name": "Nazwa",
+    "area": "Obszar (opcjonalny)",
+    "output": "Wyjście",
+    "choose": "Wybierz",
+    "outputTaken": "{{number}} – zajęte: {{owner}}",
+    "input": "Wejście z klawiszem (opcjonalne)",
+    "none": "Brak",
+    "id": "ID",
+    "save": "Zapisz",
+    "cancel": "Anuluj",
+    "delete": "Usuń",
+    "confirmId": "Zmienić ID z „{{from}}” na „{{to}}”?",
+    "confirmDelete": "Usunąć światło „{{name}}”? Jego wyjście zgaśnie.",
+    "failed": "Nie udało się zapisać zmian."
+  },
+  "problem": {
+    "id": {
+      "invalid": "Dozwolone są małe litery a–z, cyfry i pojedyncze znaki _ między nimi.",
+      "taken": "To ID ma już inne urządzenie."
+    },
+    "name": {
+      "invalid": "Podaj nazwę."
+    },
+    "output": {
+      "missing": "Nie ma takiego wyjścia.",
+      "taken": "To wyjście należy już do innego urządzenia."
+    },
+    "input": {
+      "missing": "Nie ma takiego wejścia."
+    }
+  }
+}

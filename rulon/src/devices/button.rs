@@ -10,7 +10,7 @@ use kbus::ProcessDataView;
 mod tests;
 
 /// A momentary push button connected to an input.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Button {
     input: usize,
     /// State at the last update. Starts as pressed, so that a button held

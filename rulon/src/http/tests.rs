@@ -11,6 +11,9 @@ use crate::{
     kbus::{Command, Snapshot},
 };
 
+#[cfg(not(kbus_hardware))]
+mod editing;
+
 #[rstest]
 #[case::configured_name(Some("pfc200:8080"), None, true)]
 #[case::same_origin(Some("pfc200"), Some("https://pfc200"), true)]
@@ -59,9 +62,10 @@ async fn application() -> (Router, UnboundedReceiver<Command>) {
         .send(Snapshot {
             inputs: bitbox![u8, Lsb0; 0, 1, 0],
             outputs: bitbox![u8, Lsb0; 0, 0, 1],
+            devices: Arc::new(devices),
         })
         .unwrap();
-    let app = App::start(Arc::new(devices), command_tx, snapshots)
+    let app = App::start("devices.toml".into(), command_tx, snapshots)
         .await
         .unwrap();
     (router(app, Vec::new()), commands)
@@ -109,7 +113,9 @@ async fn call_tool(router: &Router, name: &str, arguments: Value) -> Result<Stri
     "lights",
     "list_lights",
     json!({}),
-    json!({"lights": [{"id": "desk", "name": "Desk", "area": null, "on": true}]})
+    json!({"lights": [
+        {"id": "desk", "name": "Desk", "area": null, "output": 2, "input": null, "on": true}
+    ]})
 )]
 #[tokio::test]
 async fn api_and_mcp_return_the_same_state(
@@ -141,7 +147,7 @@ async fn api_and_mcp_return_the_same_state(
     r#"{"on": false}"#,
     "set_light",
     json!({"id": "desk", "on": false}),
-    Command::SetLight { output: 2, on: false }
+    Command::SetLight { id: "desk".to_owned(), on: false }
 )]
 #[tokio::test]
 async fn api_and_mcp_send_the_same_command(

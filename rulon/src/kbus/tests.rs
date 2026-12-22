@@ -2,7 +2,7 @@ use rstest::rstest;
 use tokio::{sync::mpsc::unbounded_channel, time::timeout};
 
 use super::*;
-use crate::config::LightConfig;
+use crate::config::{DevicesConfig, LightConfig};
 
 const PRESS: Command = Command::SetInput {
     number: 13,
@@ -12,11 +12,6 @@ const RELEASE: Command = Command::SetInput {
     number: 13,
     value: false,
 };
-const OFF: Command = Command::SetLight {
-    output: 50,
-    on: false,
-};
-
 #[tokio::test]
 async fn last_change_of_an_input_wins() {
     let (command_tx, command_rx) = unbounded_channel();
@@ -25,7 +20,7 @@ async fn last_change_of_an_input_wins() {
     let (bus, controller) = KBus::simulated(simulated_rail().unwrap());
     let done = spawn(
         bus,
-        &DevicesConfig::default(),
+        Devices::new(Arc::default()),
         command_rx,
         snapshot_tx,
         cancellation.clone(),
@@ -65,9 +60,16 @@ async fn last_change_of_an_input_wins() {
     .unwrap();
 }
 
+fn off() -> Command {
+    Command::SetLight {
+        id: "desk".to_owned(),
+        on: false,
+    }
+}
+
 #[rstest]
-#[case::press_then_off(&[PRESS, RELEASE, OFF], false)]
-#[case::off_then_press(&[OFF, PRESS, RELEASE], true)]
+#[case::press_then_off(&[PRESS, RELEASE, off()], false)]
+#[case::off_then_press(&[off(), PRESS, RELEASE], true)]
 #[tokio::test]
 async fn button_and_commands_apply_in_order(#[case] commands: &[Command], #[case] expected: bool) {
     const LAST: usize = 89;
@@ -85,7 +87,7 @@ async fn button_and_commands_apply_in_order(#[case] commands: &[Command], #[case
     let (bus, _controller) = KBus::simulated(simulated_rail().unwrap());
     let _done = spawn(
         bus,
-        &devices,
+        Devices::new(Arc::new(devices)),
         command_rx,
         snapshot_tx,
         CancellationToken::new(),

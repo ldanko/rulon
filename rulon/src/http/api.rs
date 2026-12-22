@@ -17,6 +17,7 @@ use tokio_stream::{Stream, StreamExt};
 
 use crate::{
     app::{App, AppError},
+    config::LightConfig,
     http::{Bit, Image, Lights},
 };
 
@@ -32,10 +33,14 @@ struct LightRequest {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let status = match self {
+        let status = match &self {
+            AppError::InvalidSetting(invalid) => {
+                return (StatusCode::UNPROCESSABLE_ENTITY, Json(invalid)).into_response();
+            }
             AppError::UnknownInput(_) | AppError::UnknownOutput(_) | AppError::UnknownLight(_) => {
                 StatusCode::NOT_FOUND
             }
+            AppError::Save(_) => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::Stopped => StatusCode::SERVICE_UNAVAILABLE,
         };
         (status, self.to_string()).into_response()
@@ -79,6 +84,31 @@ async fn set_light(
     Json(LightRequest { on }): Json<LightRequest>,
 ) -> Result<StatusCode, AppError> {
     app.set_light(&id, on)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn add_light(
+    State(app): State<App>,
+    Json(light): Json<LightConfig>,
+) -> Result<StatusCode, AppError> {
+    app.add_light(light).await?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn update_light(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(light): Json<LightConfig>,
+) -> Result<StatusCode, AppError> {
+    app.update_light(id, light).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_light(
+    State(app): State<App>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, AppError> {
+    app.delete_light(id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -127,6 +157,7 @@ pub fn router() -> Router<App> {
         .route("/api/v1/io/input/{number}", get(input).put(set_input))
         .route("/api/v1/io/output", get(outputs))
         .route("/api/v1/io/output/{number}", get(output))
-        .route("/api/v1/lights", get(lights))
-        .route("/api/v1/lights/{id}", put(set_light))
+        .route("/api/v1/lights", get(lights).post(add_light))
+        .route("/api/v1/lights/{id}", put(set_light).delete(delete_light))
+        .route("/api/v1/lights/{id}/config", put(update_light))
 }

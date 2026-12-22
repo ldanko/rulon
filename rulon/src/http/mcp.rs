@@ -20,6 +20,7 @@ use serde::Deserialize;
 
 use crate::{
     app::{App, AppError},
+    config::LightConfig,
     http::{Bit, Image, Lights},
 };
 
@@ -48,9 +49,29 @@ struct SetLight {
     on: bool,
 }
 
+/// Arguments of the MCP tool `update_light`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct UpdateLight {
+    /// Current identifier of the light
+    id: String,
+    /// Complete new configuration. Another `id` here changes the identifier.
+    light: LightConfig,
+}
+
+/// Arguments of the MCP tool `delete_light`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DeleteLight {
+    /// Identifier of the light
+    id: String,
+}
+
 impl IntoContents for AppError {
     fn into_contents(self) -> Vec<ContentBlock> {
-        self.to_string().into_contents()
+        let content = match &self {
+            AppError::InvalidSetting(invalid) => ContentBlock::json(invalid).ok(),
+            _ => None,
+        };
+        vec![content.unwrap_or_else(|| ContentBlock::text(self.to_string()))]
     }
 }
 
@@ -62,7 +83,7 @@ pub struct McpServer {
 
 #[tool_router]
 impl McpServer {
-    /// List all lights with their current state.
+    /// List all lights with their configuration and current state.
     #[tool(annotations(read_only_hint = true))]
     async fn list_lights(&self) -> wrapper::Json<Lights> {
         wrapper::Json(Lights {
@@ -77,6 +98,33 @@ impl McpServer {
         Parameters(SetLight { id, on }): Parameters<SetLight>,
     ) -> Result<(), AppError> {
         self.app.set_light(&id, on)
+    }
+
+    /// Add a light and start to control it at once. Use list_lights to see
+    /// which outputs are taken. An error names the invalid field.
+    #[tool(annotations(read_only_hint = false, destructive_hint = false))]
+    async fn add_light(&self, Parameters(light): Parameters<LightConfig>) -> Result<(), AppError> {
+        self.app.add_light(light).await
+    }
+
+    /// Replace the configuration of a light. Start from the values returned by
+    /// list_lights without `on` and change only what is needed. Moving the light to another
+    /// output turns the previous output off.
+    #[tool(annotations(read_only_hint = false))]
+    async fn update_light(
+        &self,
+        Parameters(UpdateLight { id, light }): Parameters<UpdateLight>,
+    ) -> Result<(), AppError> {
+        self.app.update_light(id, light).await
+    }
+
+    /// Delete a light from the configuration and turn its output off.
+    #[tool(annotations(read_only_hint = false, destructive_hint = true))]
+    async fn delete_light(
+        &self,
+        Parameters(DeleteLight { id }): Parameters<DeleteLight>,
+    ) -> Result<(), AppError> {
+        self.app.delete_light(id).await
     }
 
     /// Read the raw state of all digital inputs, 0 or 1 for every input

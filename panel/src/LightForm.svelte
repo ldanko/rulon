@@ -1,0 +1,302 @@
+<script lang="ts">
+  import {
+    addLight,
+    deleteLight,
+    InvalidSetting,
+    updateLight,
+    type Light,
+    type LightConfig,
+  } from "./api";
+  import { t } from "./i18n";
+
+  interface Props {
+    /** The light to edit. Without it the form adds a new light. */
+    light?: Light;
+    lights: Light[];
+    inputCount: number;
+    outputCount: number;
+    onclose: () => void;
+  }
+
+  const { light, lights, inputCount, outputCount, onclose }: Props = $props();
+
+  // The fields start with the values from the moment of opening. Later changes
+  // of the state must not overwrite what the user is typing.
+  // svelte-ignore state_referenced_locally
+  const edited = light;
+  let name = $state(edited?.name ?? "");
+  let area = $state(edited?.area ?? "");
+  let output = $state(edited?.output);
+  let input = $state(edited?.input ?? null);
+  // Undefined until the user changes the suggested identifier
+  let typedId = $state(edited?.id);
+
+  let saving = $state(false);
+  let invalid = $state<InvalidSetting>();
+  let failure = $state<string>();
+
+  const id = $derived(typedId ?? suggestId(area, name));
+  const areas = $derived(
+    [...new Set(lights.map((other) => other.area))].filter(
+      (other) => other !== null,
+    ),
+  );
+
+  /** Describes a problem reported by the server. */
+  function describe({ field, code, message }: InvalidSetting): string {
+    // The server may report a problem that has no text here. Its own message
+    // is then better than nothing.
+    const key = `problem.${field}.${code}` as "problem.id.invalid";
+    return t(key, { defaultValue: message });
+  }
+
+  /** Builds an identifier from the area and the name, like Home Assistant. */
+  function suggestId(...parts: string[]): string {
+    return parts
+      .join(" ")
+      .toLowerCase()
+      .replaceAll("ł", "l")
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "");
+  }
+
+  /** Links a field with the message about its problem. */
+  function status(field: string) {
+    return invalid?.field === field
+      ? { "aria-invalid": true, "aria-describedby": "light-problem" }
+      : {};
+  }
+
+  function owners(channel: "input" | "output", number: number): string {
+    return lights
+      .filter((other) => other[channel] === number && other.id !== edited?.id)
+      .map((other) => (other.area ? `${other.area}, ${other.name}` : other.name))
+      .join("; ");
+  }
+
+  async function run(change: () => Promise<void>) {
+    saving = true;
+    invalid = undefined;
+    failure = undefined;
+    try {
+      await change();
+      onclose();
+    } catch (error) {
+      console.error(error);
+      if (error instanceof InvalidSetting) {
+        invalid = error;
+      } else {
+        failure = t("form.failed");
+      }
+    } finally {
+      saving = false;
+    }
+  }
+
+  function save(event: SubmitEvent) {
+    event.preventDefault();
+    if (output === undefined) return;
+    const config: LightConfig = {
+      id,
+      name: name.trim(),
+      area: area.trim() || null,
+      output,
+      input,
+    };
+    if (!edited) {
+      run(() => addLight(config));
+    } else if (
+      edited.id === id ||
+      confirm(t("form.confirmId", { from: edited.id, to: id }))
+    ) {
+      run(() => updateLight(edited.id, config));
+    }
+  }
+
+  function remove({ id, name }: Light) {
+    if (confirm(t("form.confirmDelete", { name }))) {
+      run(() => deleteLight(id));
+    }
+  }
+
+  function open(dialog: HTMLDialogElement) {
+    dialog.showModal();
+  }
+</script>
+
+{#snippet problem(field: string)}
+  {#if invalid?.field === field}
+    <p class="problem" id="light-problem" role="alert">
+      {describe(invalid)}
+    </p>
+  {/if}
+{/snippet}
+
+<!-- The form stays open while saving to show the result. -->
+<dialog
+  {@attach open}
+  closedby={saving ? "none" : "closerequest"}
+  oncancel={(event) => {
+    if (saving) event.preventDefault();
+  }}
+  {onclose}
+  aria-labelledby="light-form-title"
+>
+  <form onsubmit={save}>
+    <h2 id="light-form-title">
+      {edited ? t("form.editLight") : t("form.newLight")}
+    </h2>
+
+    <div>
+      <label>
+        {t("form.name")}
+        <input
+          bind:value={name}
+          required
+          autocomplete="off"
+          {...status("name")}
+        />
+      </label>
+      {@render problem("name")}
+    </div>
+    <div>
+      <label>
+        {t("form.area")}
+        <input
+          bind:value={area}
+          list="areas"
+          autocomplete="off"
+          {...status("area")}
+        />
+      </label>
+      {@render problem("area")}
+    </div>
+    <datalist id="areas">
+      {#each areas as area (area)}
+        <option value={area}></option>
+      {/each}
+    </datalist>
+    <div>
+      <label>
+        {t("form.output")}
+        <select bind:value={output} {...status("output")} required>
+          <option value={undefined} disabled>{t("form.choose")}</option>
+          {#each { length: outputCount }, number}
+            {const owner = $derived(owners("output", number))}
+            <option value={number} disabled={owner !== ""}>
+              {owner ? t("form.outputTaken", { number, owner }) : number}
+            </option>
+          {/each}
+        </select>
+      </label>
+      {@render problem("output")}
+    </div>
+    <div>
+      <label>
+        {t("form.input")}
+        <select bind:value={input} {...status("input")}>
+          <option value={null}>{t("form.none")}</option>
+          {#each { length: inputCount }, number}
+            {const owner = $derived(owners("input", number))}
+            <option value={number}>{number}{owner && ` – ${owner}`}</option>
+          {/each}
+        </select>
+      </label>
+      {@render problem("input")}
+    </div>
+    <div>
+      <label>
+        {t("form.id")}
+        <input
+          bind:value={() => id, (value) => (typedId = value)}
+          required
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          {...status("id")}
+        />
+      </label>
+      {@render problem("id")}
+    </div>
+
+    {#if failure}
+      <p class="problem" role="alert">{failure}</p>
+    {/if}
+
+    <div class="actions">
+      <button type="submit" disabled={saving}>{t("form.save")}</button>
+      <button type="button" disabled={saving} onclick={onclose}>
+        {t("form.cancel")}
+      </button>
+      {#if edited}
+        <button
+          type="button"
+          class="remove"
+          disabled={saving}
+          onclick={() => remove(edited)}
+        >
+          {t("form.delete")}
+        </button>
+      {/if}
+    </div>
+  </form>
+</dialog>
+
+<style>
+  dialog {
+    box-sizing: border-box;
+    width: min(28rem, calc(100vw - 2rem));
+    border: 0;
+    border-radius: 0.5rem;
+  }
+
+  dialog::backdrop {
+    background: #0009;
+  }
+
+  form {
+    display: grid;
+    gap: 0.875rem;
+  }
+
+  h2,
+  p {
+    margin: 0;
+  }
+
+  h2 {
+    font-size: 1.125rem;
+  }
+
+  label {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  input,
+  select,
+  button {
+    box-sizing: border-box;
+    min-width: 0;
+    padding: 0.5rem;
+    /* Smaller text makes iOS zoom the page. */
+    font: inherit;
+  }
+
+  .problem {
+    font-weight: bold;
+    color: light-dark(#b00020, #ff8a80);
+  }
+
+  .actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+
+  .remove {
+    margin-inline-start: auto;
+    color: light-dark(#b00020, #ff8a80);
+  }
+</style>

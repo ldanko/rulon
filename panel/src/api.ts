@@ -1,11 +1,28 @@
 /** State of a digital channel */
 export type Bit = 0 | 1;
 
-export interface Light {
+export interface LightConfig {
   id: string;
   name: string;
   area: string | null;
+  output: number;
+  /** Input with the push button of the light */
+  input: number | null;
+}
+
+export interface Light extends LightConfig {
   on: boolean;
+}
+
+/** The server has rejected a setting of a device. */
+export class InvalidSetting extends Error {
+  constructor(
+    readonly field: string,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
 }
 
 export interface Handlers {
@@ -19,21 +36,47 @@ export interface Handlers {
 
 /** Changes an input. The new state arrives through `followState`. */
 export function setInput(number: number, value: Bit): Promise<void> {
-  return put(`/api/v1/io/input/${number}`, value);
+  return send("PUT", `/api/v1/io/input/${number}`, value);
 }
 
 /** Turns a light on or off. The new state arrives through `followState`. */
 export function setLight(id: string, on: boolean): Promise<void> {
-  return put(`/api/v1/lights/${encodeURIComponent(id)}`, { on });
+  return send("PUT", lightUrl(id), { on });
 }
 
-async function put(url: string, body: unknown): Promise<void> {
+/** Adds a light. The new list arrives through `followState`. */
+export function addLight(light: LightConfig): Promise<void> {
+  return send("POST", "/api/v1/lights", light);
+}
+
+/** Replaces the configuration of a light, which may include its `id`. */
+export function updateLight(id: string, light: LightConfig): Promise<void> {
+  return send("PUT", `${lightUrl(id)}/config`, light);
+}
+
+export function deleteLight(id: string): Promise<void> {
+  return send("DELETE", lightUrl(id));
+}
+
+function lightUrl(id: string): string {
+  return `/api/v1/lights/${encodeURIComponent(id)}`;
+}
+
+async function send(
+  method: string,
+  url: string,
+  body?: unknown,
+): Promise<void> {
   const response = await fetch(url, {
-    method: "PUT",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   if (!response.ok) {
+    if (response.headers.get("Content-Type") === "application/json") {
+      const { field, code, message } = await response.json();
+      throw new InvalidSetting(field, code, message);
+    }
     throw new Error(await response.text());
   }
 }

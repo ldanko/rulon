@@ -1,0 +1,58 @@
+{
+  "title": "PFC200 panel",
+  "connection": {
+    "connected": "Connected",
+    "connecting": "Connecting…",
+    "lost": "No connection, states may be out of date"
+  },
+  "state": {
+    "on": "on",
+    "off": "off",
+    "failed": "Could not change the state: {{name}}"
+  },
+  "io": {
+    "input": "input {{number}}",
+    "inputs": "Inputs",
+    "outputs": "Outputs"
+  },
+  "light": {
+    "add": "Add light",
+    "edit": "Edit",
+    "editNamed": "Edit: {{name}}",
+    "noArea": "No area"
+  },
+  "form": {
+    "newLight": "New light",
+    "editLight": "Edit light",
+    "name": "Name",
+    "area": "Area (optional)",
+    "output": "Output",
+    "choose": "Choose",
+    "outputTaken": "{{number}} – taken: {{owner}}",
+    "input": "Input with a push button (optional)",
+    "none": "None",
+    "id": "ID",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "confirmId": "Change ID from “{{from}}” to “{{to}}”?",
+    "confirmDelete": "Delete light “{{name}}”? Its output will be turned off.",
+    "failed": "Could not save the changes."
+  },
+  "problem": {
+    "id": {
+      "invalid": "Use only lowercase letters a–z, digits and single _ characters between them.",
+      "taken": "Another device already has this ID."
+    },
+    "name": {
+      "invalid": "Enter a name."
+    },
+    "output": {
+      "missing": "There is no such output.",
+      "taken": "This output already belongs to another device."
+    },
+    "input": {
+      "missing": "There is no such input."
+    }
+  }
+}
