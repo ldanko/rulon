@@ -68,6 +68,7 @@ async fn application() -> (Router, UnboundedReceiver<Command>) {
             id: "desk".to_owned(),
             name: "Desk".to_owned(),
             area: None,
+            enabled: true,
             output: 2,
             input: None,
         }],
@@ -150,7 +151,7 @@ async fn call_tool(router: &Router, name: &str, arguments: Value) -> Result<Stri
     "list_lights",
     json!({}),
     json!({"lights": [
-        {"id": "desk", "name": "Desk", "area": null, "output": 2, "input": null, "on": true}
+        {"id": "desk", "name": "Desk", "area": null, "enabled": true, "output": 2, "input": null, "on": true}
     ]})
 )]
 #[tokio::test]

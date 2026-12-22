@@ -88,14 +88,18 @@
         {#each lights.filter((light) => light.area === area) as light (light.id)}
           <li class="light">
             <button
-              class={["item", { on: light.on }]}
+              class={["item", { on: light.on, disabled: !light.enabled }]}
               aria-pressed={light.on}
-              disabled={!connected}
+              disabled={!connected || !light.enabled}
               onclick={() =>
                 send(light.name, () => setLight(light.id, !light.on))}
             >
               <span>{light.name}</span>
-              <State on={light.on} />
+              {#if light.enabled}
+                <State on={light.on} />
+              {:else}
+                <span>{t("light.disabled")}</span>
+              {/if}
             </button>
             <button
               class="item edit"
@@ -227,6 +231,12 @@
 
   button:disabled {
     cursor: default;
+  }
+
+  .disabled {
+    background: none;
+    outline: 1px dashed light-dark(#7d8284, #8c9193);
+    outline-offset: -1px;
   }
 
   .edit,

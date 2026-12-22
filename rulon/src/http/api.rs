@@ -40,6 +40,7 @@ impl IntoResponse for AppError {
             AppError::UnknownInput(_) | AppError::UnknownOutput(_) | AppError::UnknownLight(_) => {
                 StatusCode::NOT_FOUND
             }
+            AppError::DisabledLight(_) => StatusCode::CONFLICT,
             AppError::Save(_) => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::Stopped => StatusCode::SERVICE_UNAVAILABLE,
         };

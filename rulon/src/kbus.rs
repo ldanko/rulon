@@ -50,7 +50,7 @@ pub struct Snapshot {
 }
 
 /// Request from the application to the loop. An unknown number or identifier has
-/// no effect.
+/// no effect, and neither has a request for a disabled light.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// Changes the state of an input as if its switch had changed.

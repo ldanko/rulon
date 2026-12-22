@@ -79,6 +79,7 @@
       onclick={() => onedit(light)}
     >
       {fullName(light)}
+      {#if !light.enabled}({t("light.disabled")}){/if}
     </button>
   {:else}
     <span class="free">{t("io.free")}</span>

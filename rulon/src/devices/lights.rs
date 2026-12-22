@@ -39,7 +39,7 @@ struct Light {
     button: Option<Button>,
 }
 
-/// Local control of all lights.
+/// Local control of all enabled lights.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Lights {
     lights: Vec<Light>,
@@ -50,6 +50,7 @@ impl Lights {
     pub fn new(lights: &[LightConfig]) -> Lights {
         let lights = lights
             .iter()
+            .filter(|light| light.enabled)
             .map(|light| Light {
                 id: light.id.clone(),
                 output: light.output,
@@ -71,7 +72,8 @@ impl Lights {
         }
     }
 
-    /// Turns a light on or off. An unknown identifier has no effect.
+    /// Turns a light on or off. The identifier of an unknown or disabled light
+    /// has no effect.
     pub fn set(&self, id: &str, on: bool, outputs: &mut ProcessDataView) {
         if let Some(light) = self.lights.iter().find(|light| light.id == id) {
             outputs.set(light.output, on);

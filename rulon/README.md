@@ -147,6 +147,13 @@ A light with an `input` toggles when the push button on it is pressed. Holding
 and releasing the button has no effect, and neither has a button that is held
 during startup.
 
+Set `enabled` to `false` to disable a light for some time, for example during
+work on Home Assistant. The light turns off and ignores its button and all
+requests, also after a restart. It keeps its configuration and channels, so the
+[legacy MQTT topics](#mqtt) do not control them. After it is enabled again, the
+light starts turned off. This does not replace cutting the power during work in
+the cabinet.
+
 ### Logging
 
 `RUST_LOG` sets the log level. The default is `info`.
@@ -231,7 +238,7 @@ The configuration of a light has the same fields as the device file. `area` and
 `input` are optional:
 
 ```json
-{"id": "office_main", "name": "Main", "area": "Office", "output": 50, "input": 13}
+{"id": "office_main", "name": "Main", "area": "Office", "enabled": true, "output": 50, "input": 13}
 ```
 
 An invalid setting gives status 422 and the reason. `code` is `invalid`,
@@ -240,6 +247,8 @@ An invalid setting gives status 422 and the reason. `code` is `invalid`,
 ```json
 {"field": "output", "code": "taken", "message": "light \"desk\": output 50 belongs to \"office_main\""}
 ```
+
+A request to turn a disabled light on or off gives status 409.
 
 A client changes an input as if its switch had changed. This works the same on
 the PFC200 and on the host. The state stays until the switch changes or a client

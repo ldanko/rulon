@@ -9,6 +9,7 @@ const DESK: &str = r#"
     id = "desk"
     name = "Desk"
     area = "Office"
+    enabled = true
     output = 3
     input = 7
 "#;
@@ -93,6 +94,7 @@ fn second_light_is_checked(
         [[lights]]
         id = "{id}"
         name = "{name}"
+        enabled = true
         output = {output}
         input = {input}"#
     );
@@ -116,6 +118,7 @@ fn saved_devices_replace_the_file() {
         id: "shelf".to_owned(),
         name: "Półka \"górna\"".to_owned(),
         area: None,
+        enabled: true,
         output: 0,
         input: None,
     });

@@ -193,6 +193,9 @@ pub struct LightConfig {
     pub name: String,
     /// Part of the house where the light is
     pub area: Option<String>,
+    /// False to keep the light off and ignore its button and all requests. It
+    /// still owns its channels.
+    pub enabled: bool,
     /// Zero-based output number. An output belongs to one device.
     pub output: usize,
     /// Zero-based number of the input with a momentary push button that toggles
@@ -269,6 +272,7 @@ impl LightConfig {
             id,
             name,
             area,
+            enabled: _,
             output,
             input,
         } = self;
@@ -328,12 +332,12 @@ impl LightConfig {
 }
 
 impl DevicesConfig {
-    /// Checks whether a device uses the input.
+    /// Checks whether a device uses the input, even if the device is disabled.
     pub fn uses_input(&self, number: usize) -> bool {
         self.lights.iter().any(|light| light.input == Some(number))
     }
 
-    /// Checks whether a device uses the output.
+    /// Checks whether a device uses the output, even if the device is disabled.
     pub fn uses_output(&self, number: usize) -> bool {
         self.lights.iter().any(|light| light.output == number)
     }

@@ -7,6 +7,7 @@ fn light(output: usize, input: Option<usize>) -> LightConfig {
         id: output.to_string(),
         name: String::new(),
         area: None,
+        enabled: true,
         output,
         input,
     }

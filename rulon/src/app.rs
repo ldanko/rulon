@@ -50,6 +50,9 @@ pub enum AppError {
     /// No light has this identifier.
     #[error("light {0:?} does not exist")]
     UnknownLight(String),
+    /// The light is disabled in its configuration and cannot be controlled.
+    #[error("light {0:?} is disabled")]
+    DisabledLight(String),
     /// A setting of a device breaks a rule.
     #[error(transparent)]
     InvalidSetting(#[from] InvalidSetting),
@@ -226,9 +229,13 @@ impl App {
     ///
     /// # Errors
     ///
-    /// Returns an error if the light does not exist or the loop has stopped.
+    /// Returns an error if the light does not exist or is disabled, or the loop
+    /// has stopped.
     pub fn set_light(&self, id: &str, on: bool) -> Result<(), AppError> {
-        find_light(&self.state.borrow().devices, id)?;
+        let devices = self.state.borrow().devices.clone();
+        if !devices.lights[find_light(&devices, id)?].enabled {
+            return Err(AppError::DisabledLight(id.to_owned()));
+        }
         self.send(Command::SetLight {
             id: id.to_owned(),
             on,
@@ -252,8 +259,8 @@ impl App {
 
     /// Replaces the configuration of a light, saves it and applies it.
     ///
-    /// The light keeps its state, unless it moves to another output. The
-    /// previous output is then turned off.
+    /// The light keeps its state, unless it moves to another output or is
+    /// disabled. The previous output is then turned off.
     ///
     /// # Errors
     ///

@@ -45,9 +45,9 @@ async fn edited_lights_apply_at_once_and_survive_a_restart(#[case] use_mcp: bool
     let directory = tempdir().unwrap();
     let file = directory.path().join("devices.toml");
     let router = running_application(file.clone()).await;
-    let desk = json!({"id": "desk", "name": "Desk", "area": null, "output": 50, "input": 13});
-    let hall = json!({"id": "hall", "name": "Hall", "area": "Hall", "output": 51, "input": null});
-    let lamp = json!({"id": "lamp", "name": "Lamp", "area": "Hall", "output": 52, "input": 13});
+    let desk = json!({"id": "desk", "name": "Desk", "area": null, "enabled": true, "output": 50, "input": 13});
+    let hall = json!({"id": "hall", "name": "Hall", "area": "Hall", "enabled": true, "output": 51, "input": null});
+    let lamp = json!({"id": "lamp", "name": "Lamp", "area": "Hall", "enabled": true, "output": 52, "input": 13});
 
     if use_mcp {
         for (tool, arguments) in [
@@ -72,17 +72,62 @@ async fn edited_lights_apply_at_once_and_survive_a_restart(#[case] use_mcp: bool
     }
 
     let expected = json!([
-        {"id": "lamp", "name": "Lamp", "area": "Hall", "output": 52, "input": 13, "on": false}
+        {
+            "id": "lamp",
+            "name": "Lamp",
+            "area": "Hall",
+            "enabled": true,
+            "output": 52,
+            "input": 13,
+            "on": false
+        }
     ]);
     assert_eq!(lights(&router).await, expected);
     assert_eq!(lights(&running_application(file).await).await, expected);
 }
 
 #[tokio::test]
+async fn disabled_light_rejects_commands_also_after_a_restart() {
+    let directory = tempdir().unwrap();
+    let file = directory.path().join("devices.toml");
+    let router = running_application(file.clone()).await;
+    let mut light = json!({"id": "desk", "name": "Desk", "enabled": true, "output": 50});
+    call_tool(&router, "add_light", light.clone())
+        .await
+        .unwrap();
+    light["enabled"] = json!(false);
+    call_tool(
+        &router,
+        "update_light",
+        json!({"id": "desk", "light": light}),
+    )
+    .await
+    .unwrap();
+    // A client that does not know the field must not enable the light.
+    light.as_object_mut().unwrap().remove("enabled");
+    let uri = "/api/v1/lights/desk/config";
+    let (status, _) = call_api(&router, "PUT", uri, &light.to_string()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    for router in [router, running_application(file).await] {
+        let (status, body) =
+            call_api(&router, "PUT", "/api/v1/lights/desk", r#"{"on": true}"#).await;
+        let text = call_tool(&router, "set_light", json!({"id": "desk", "on": true}))
+            .await
+            .unwrap_err();
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body, "light \"desk\" is disabled");
+        assert_eq!(text, body);
+        assert_eq!(lights(&router).await[0]["enabled"], false);
+    }
+}
+
+#[tokio::test]
 async fn api_and_mcp_report_the_same_invalid_setting() {
     let directory = tempdir().unwrap();
     let router = running_application(directory.path().join("devices.toml")).await;
-    let mut light = json!({"id": "desk", "name": "Desk", "output": 50});
+    let mut light = json!({"id": "desk", "name": "Desk", "enabled": true, "output": 50});
     call_tool(&router, "add_light", light.clone())
         .await
         .unwrap();
@@ -107,7 +152,7 @@ async fn api_and_mcp_report_the_same_invalid_setting() {
 async fn failed_save_changes_nothing() {
     let directory = tempdir().unwrap();
     let router = running_application(directory.path().join("missing/devices.toml")).await;
-    let light = json!({"id": "desk", "name": "Desk", "output": 50});
+    let light = json!({"id": "desk", "name": "Desk", "enabled": true, "output": 50});
 
     let (status, _) = call_api(&router, "POST", "/api/v1/lights", &light.to_string()).await;
 

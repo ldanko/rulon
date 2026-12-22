@@ -38,7 +38,8 @@ impl Devices {
         self.lights.update(inputs, outputs);
     }
 
-    /// Turns a light on or off. An unknown identifier has no effect.
+    /// Turns a light on or off. The identifier of an unknown or disabled light
+    /// has no effect.
     pub fn set_light(&self, id: &str, on: bool, outputs: &mut ProcessDataView) {
         self.lights.set(id, on, outputs);
     }
@@ -59,7 +60,8 @@ impl Devices {
         }
     }
 
-    /// Replaces the devices and turns off outputs that no device uses anymore.
+    /// Replaces the devices. Turns off outputs that no device uses anymore and
+    /// outputs of disabled devices.
     ///
     /// Other outputs keep their state. A button that is held during the change
     /// has no effect until it is pressed again.
@@ -72,6 +74,9 @@ impl Devices {
         let previous = mem::replace(self, devices);
         for LightConfig { output, .. } in &previous.config.lights {
             self.set_free_output(*output, false, outputs);
+        }
+        for light in self.config.lights.iter().filter(|light| !light.enabled) {
+            outputs.set(light.output, false);
         }
         // New buttons start as pressed. Read them now to notice a press that
         // comes in the next cycle.

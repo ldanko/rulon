@@ -91,7 +91,7 @@ impl McpServer {
         })
     }
 
-    /// Turn a light on or off.
+    /// Turn a light on or off. Fails for a light with `enabled` set to false.
     #[tool(annotations(read_only_hint = false, idempotent_hint = true))]
     async fn set_light(
         &self,
@@ -108,8 +108,9 @@ impl McpServer {
     }
 
     /// Replace the configuration of a light. Start from the values returned by
-    /// list_lights without `on` and change only what is needed. Moving the light to another
-    /// output turns the previous output off.
+    /// list_lights without `on` and change only what is needed. Moving the light
+    /// to another output turns the previous output off. Set `enabled` to false to
+    /// turn the light off and block its control without deleting it.
     #[tool(annotations(read_only_hint = false))]
     async fn update_light(
         &self,

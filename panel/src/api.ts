@@ -22,6 +22,8 @@ export interface LightConfig {
   id: string;
   name: string;
   area: string | null;
+  /** False keeps the light off and blocks its control. */
+  enabled: boolean;
   output: number;
   /** Input with the push button of the light */
   input: number | null;

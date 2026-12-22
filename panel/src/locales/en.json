@@ -30,7 +30,8 @@
     "add": "Add light",
     "edit": "Edit",
     "editNamed": "Edit: {{name}}",
-    "noArea": "No area"
+    "noArea": "No area",
+    "disabled": "disabled"
   },
   "form": {
     "newLight": "New light",
@@ -43,6 +44,8 @@
     "input": "Input with a push button (optional)",
     "none": "None",
     "id": "ID",
+    "enabled": "Enabled",
+    "enabledHint": "A disabled light turns off and does not react to anything, but keeps its input and output.",
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",

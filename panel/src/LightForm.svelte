@@ -26,6 +26,7 @@
   const edited = light;
   let name = $state(edited?.name ?? "");
   let area = $state(edited?.area ?? "");
+  let enabled = $state(edited?.enabled ?? true);
   let output = $state(edited?.output);
   let input = $state(edited?.input ?? null);
   // Undefined until the user changes the suggested identifier
@@ -102,6 +103,7 @@
       id,
       name: name.trim(),
       area: area.trim() || null,
+      enabled,
       output,
       input,
     };
@@ -220,6 +222,17 @@
       </label>
       {@render problem("id")}
     </div>
+    <div>
+      <label class="check">
+        <input
+          type="checkbox"
+          bind:checked={enabled}
+          aria-describedby="light-enabled-hint"
+        />
+        {t("form.enabled")}
+      </label>
+      <p id="light-enabled-hint">{t("form.enabledHint")}</p>
+    </div>
 
     {#if failure}
       <p class="problem" role="alert">{failure}</p>
@@ -273,6 +286,12 @@
   label {
     display: grid;
     gap: 0.25rem;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
   }
 
   input,

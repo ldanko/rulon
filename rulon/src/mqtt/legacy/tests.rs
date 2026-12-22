@@ -39,6 +39,7 @@ fn snapshot(inputs: [bool; 3], used_inputs: &[usize]) -> Snapshot {
         id: format!("light_{input}"),
         name: "Light".to_owned(),
         area: None,
+        enabled: true,
         output: input,
         input: Some(input),
     };

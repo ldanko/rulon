@@ -72,6 +72,7 @@ fn light(id: &str, output: usize, input: Option<usize>) -> LightConfig {
         id: id.to_owned(),
         name: id.to_owned(),
         area: None,
+        enabled: true,
         output,
         input,
     }
@@ -174,6 +175,7 @@ async fn button_and_commands_apply_in_order(#[case] commands: &[Command], #[case
             id: "desk".to_owned(),
             name: "Desk".to_owned(),
             area: None,
+            enabled: true,
             output: 50,
             input: Some(13),
         }],

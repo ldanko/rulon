@@ -6,6 +6,8 @@ id = "gabinet_glowne"
 name = "Światło główne"
 # Optional
 area = "Gabinet"
+# False keeps the light off and blocks its control.
+enabled = true
 output = 50
 # Optional input with a momentary push button. Each press toggles the light.
 input = 13

@@ -9,6 +9,7 @@ fn devices(lights: &[(&str, usize, usize)]) -> Devices {
             id: id.to_owned(),
             name: id.to_owned(),
             area: None,
+            enabled: true,
             output,
             input: Some(input),
         })
@@ -29,6 +30,38 @@ fn replacing_devices_turns_off_only_released_outputs() {
     current.replace(latest, &inputs, &mut outputs);
 
     assert_eq!(outputs.iter_ones().collect::<Vec<_>>(), [3]);
+}
+
+#[test]
+fn disabled_light_is_off_and_keeps_its_channels() {
+    let mut inputs = bitbox![u8, Lsb0; 0; 8];
+    let mut outputs = bitbox![u8, Lsb0; 0; 8];
+    let enabled = devices(&[("desk", 1, 1), ("hall", 2, 2)]);
+    let mut config = DevicesConfig::clone(enabled.config());
+    config.lights[0].enabled = false;
+    let disabled = Devices::new(Arc::new(config));
+    let mut current = enabled.clone();
+    current.set_light("desk", true, &mut outputs);
+    current.set_light("hall", true, &mut outputs);
+
+    current.replace(disabled, &inputs, &mut outputs);
+    assert_eq!(outputs.iter_ones().collect::<Vec<_>>(), [2]);
+
+    current.set_light("desk", true, &mut outputs);
+    current.set_free_output(1, true, &mut outputs);
+    inputs.set(1, true);
+    current.update(&inputs, &mut outputs);
+    assert_eq!(outputs.iter_ones().collect::<Vec<_>>(), [2]);
+    assert!(current.config().uses_input(1));
+
+    // The button is still held.
+    current.replace(enabled, &inputs, &mut outputs);
+    assert_eq!(outputs.iter_ones().collect::<Vec<_>>(), [2]);
+    for pressed in [false, true] {
+        inputs.set(1, pressed);
+        current.update(&inputs, &mut outputs);
+    }
+    assert_eq!(outputs.iter_ones().collect::<Vec<_>>(), [1, 2]);
 }
 
 #[test]

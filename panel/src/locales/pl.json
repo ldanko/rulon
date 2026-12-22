@@ -32,7 +32,8 @@
     "add": "Dodaj światło",
     "edit": "Edytuj",
     "editNamed": "Edytuj: {{name}}",
-    "noArea": "Bez obszaru"
+    "noArea": "Bez obszaru",
+    "disabled": "nieaktywne"
   },
   "form": {
     "newLight": "Nowe światło",
@@ -45,6 +46,8 @@
     "input": "Wejście z klawiszem (opcjonalne)",
     "none": "Brak",
     "id": "ID",
+    "enabled": "Aktywne",
+    "enabledHint": "Nieaktywne światło gaśnie i na nic nie reaguje, ale zachowuje swoje wejście i wyjście.",
     "save": "Zapisz",
     "cancel": "Anuluj",
     "delete": "Usuń",
