@@ -15,20 +15,19 @@ mod tests;
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct LightState {
     #[serde(flatten)]
-    config: LightConfig,
+    pub config: LightConfig,
     /// True when the light is on
-    on: bool,
+    pub on: bool,
 }
 
-/// Reads the state of all lights from the requested outputs.
-pub fn states(lights: &[LightConfig], outputs: &ProcessDataView) -> Vec<LightState> {
-    lights
-        .iter()
-        .map(|light| LightState {
-            config: light.clone(),
-            on: outputs[light.output],
-        })
-        .collect()
+impl LightState {
+    /// Reads the state of a light from the requested outputs.
+    pub fn new(config: &LightConfig, outputs: &ProcessDataView) -> LightState {
+        LightState {
+            config: config.clone(),
+            on: outputs[config.output],
+        }
+    }
 }
 
 /// A light controlled by one output.

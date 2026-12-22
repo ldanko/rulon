@@ -55,6 +55,7 @@ anyhow = "1.0.105"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 bitvec = "1.1.1"
 chrono = "0.4.46"
+flume = { version = "0.11", default-features = false }
 humantime-serde = "1.1.1"
 libc = "0.2.191"
 pnet = "0.35.0"

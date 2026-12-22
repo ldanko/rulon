@@ -2,8 +2,8 @@
 
 Home automation application for the WAGO PFC200. This first version shows the
 live state of all digital channels in a web panel, a JSON API and an MCP
-server, and controls lights with push buttons. Other channels work over MQTT
-like in the old bridge.
+server, and controls lights with push buttons and from Home Assistant. Other
+channels work over MQTT like in the old bridge.
 
 Rulon replaces [kbus_mqtt_bridge](../kbus_mqtt_bridge/). Only one process can use
 K-Bus, so the two cannot run on a controller at the same time. Rulon turns all
@@ -143,8 +143,8 @@ user running Rulon needs write access to the directory of the file.
 Saving removes comments from the file. Stop Rulon before editing the file by
 hand, because the next change in the panel overwrites it.
 
-The same rules apply to the file and to changes. Two devices cannot have the
-same `id` or output, the channels must exist and names cannot be empty. An `id`
+The same rules apply to the file and to changes. Two lights cannot have the same
+`id` or output, the channels must exist and names cannot be empty. An `id`
 consists of lowercase letters `a-z`, digits and single underscores between
 them, like an entity ID in Home Assistant. Several lights may share an input.
 Rulon refuses to start with an invalid file.
@@ -156,7 +156,7 @@ during startup.
 Set `enabled` to `false` to disable a light for some time, for example during
 work on Home Assistant. The light turns off and ignores its button and all
 requests, also after a restart. It keeps its configuration and channels, so the
-[legacy MQTT topics](#mqtt) do not control them. After it is enabled again, the
+[legacy MQTT topics](#topics-of-the-old-bridge) do not control them. After it is enabled again, the
 light starts turned off. This does not replace cutting the power during work in
 the cabinet.
 
@@ -166,12 +166,54 @@ the cabinet.
 
 ## MQTT
 
-Rulon serves the topics of `kbus_mqtt_bridge`, so the existing automation keeps
-working. Add the `[mqtt]` section to the configuration to turn it on. See the
+Add the `[mqtt]` section to the configuration to connect to a broker. See the
 [example](config.toml). It requires `id` in the `[controller]` section, the name
-of the controller at the broker. `legacy_prefix` is the beginning of the topics. The
-bridge built it from its device name and the MAC address of the controller. The
-broker must support MQTT 5, like Mosquitto since version 1.6.
+of the controller at the broker. The broker must support MQTT 5, like Mosquitto
+since version 1.6.
+
+Rulon notices at once that the broker has closed the connection. If the broker
+disappears from the network, it takes up to a minute. Rulon then tries to
+connect every few seconds.
+
+The password is hidden when Rulon logs its configuration. Let only the user
+running Rulon read the file.
+
+For development, use the simulated K-Bus with the separate broker and Home
+Assistant from [ha-test](../ha-test/). Do not connect it to the broker of the
+house.
+
+### Lights in Home Assistant
+
+Home Assistant finds each light by itself through MQTT Discovery, with the
+default prefix `homeassistant`. A light with the ID `office_main` becomes
+a device with the entity `light.office_main`. Changes in the panel need no
+restart.
+
+With `rulon` as the `id` of the controller, the light has these topics:
+
+| Topic | Message | Retained |
+| --- | --- | --- |
+| `rulon/status` | `online` or `offline`, for the whole controller | yes |
+| `rulon/light/office_main/state` | `ON` or `OFF` | yes |
+| `rulon/light/office_main/availability` | `online`, or `offline` if the light is disabled | yes |
+| `rulon/light/office_main/set` | Command `ON` or `OFF` | ignored |
+| `homeassistant/device/rulon_light_office_main/config` | Description for Home Assistant | yes |
+
+- A disabled light is unavailable. A deleted one disappears, also if it was
+  deleted without a connection to the broker. If Home Assistant was off at that
+  time, the light stays there without a state. Delete it by hand.
+- A new name does not create a new entity. Home Assistant uses the area only for
+  a device that has none, so change it there as well.
+- A new ID creates a new entity. To keep the history, first change the entity ID
+  in Home Assistant to the new one, then the ID in Rulon.
+- A device deleted in Home Assistant returns when Home Assistant or Rulon
+  connects to the broker again. Delete the light in Rulon instead.
+
+### Topics of the old bridge
+
+Rulon serves the topics of `kbus_mqtt_bridge`, so the existing automation keeps
+working. `legacy_prefix` is the beginning of the topics. The bridge built it from
+its device name and the MAC address of the controller.
 
 | Topic after the prefix | Purpose |
 | --- | --- |
@@ -189,17 +231,6 @@ messages set the outputs. When the connection is lost, Rulon turns off all
 outputs that no light uses, because nothing else can control them. Lights keep
 their state and work without the broker. Changes of inputs from that time are
 not published later.
-
-Rulon notices at once that the broker has closed the connection. If the broker
-disappears from the network, it takes up to a minute. Rulon then tries to
-connect every few seconds.
-
-The password is hidden when Rulon logs its configuration. Let only the user
-running Rulon read the file.
-
-For development, use the simulated K-Bus with the separate broker and Home
-Assistant from [ha-test](../ha-test/). Do not connect it to the broker of the
-house.
 
 The bridge also has the topics `status` and `heartbeat`. Rulon does not.
 

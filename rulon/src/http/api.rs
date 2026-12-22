@@ -79,7 +79,7 @@ async fn output(State(app): State<App>, Path(number): Path<usize>) -> Result<Jso
 
 async fn lights(State(app): State<App>) -> Json<Lights> {
     Json(Lights {
-        lights: app.lights(),
+        lights: app.lights().collect(),
     })
 }
 
@@ -146,7 +146,7 @@ async fn events(State(app): State<App>) -> Sse<impl Stream<Item = Result<Event, 
     let inputs = state_events(app.clone(), "input", |app| Image(app.inputs()));
     let outputs = state_events(app.clone(), "output", |app| Image(app.outputs()));
     let lights = state_events(app, "lights", |app| Lights {
-        lights: app.lights(),
+        lights: app.lights().collect(),
     });
     Sse::new(modules.merge(inputs).merge(outputs).merge(lights)).keep_alive(
         KeepAlive::new()

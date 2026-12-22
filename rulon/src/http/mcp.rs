@@ -87,7 +87,7 @@ impl McpServer {
     #[tool(annotations(read_only_hint = true))]
     async fn list_lights(&self) -> wrapper::Json<Lights> {
         wrapper::Json(Lights {
-            lights: self.app.lights(),
+            lights: self.app.lights().collect(),
         })
     }
 

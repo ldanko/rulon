@@ -21,6 +21,7 @@ rumqttc.workspace = true
 rust-embed.workspace = true
 schemars.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-stream.workspace = true
@@ -37,7 +38,7 @@ kbus = { workspace = true, features = ["hardware"] }
 kbus = { workspace = true, features = ["simulated"] }
 
 [dev-dependencies]
+flume.workspace = true
 rstest.workspace = true
-serde_json.workspace = true
 tempfile.workspace = true
 tower.workspace = true

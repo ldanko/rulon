@@ -33,7 +33,7 @@ house. Use a separate configuration with the address above:
 
 ```toml
 [controller]
-id = "pfc200"
+id = "rulon_test"
 
 [mqtt]
 host = "127.0.0.1"

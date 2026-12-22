@@ -66,8 +66,10 @@ impl Default for HttpConfig {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControllerConfig {
-    /// Name of the controller at the MQTT broker, where it must be unique. The
-    /// same characters are allowed as in an identifier of a device.
+    /// Name of the controller at the MQTT broker, where it must be unique. Topics
+    /// and identifiers in Home Assistant start with it, so a change creates new
+    /// devices there. The same characters are allowed as in an identifier of
+    /// a device.
     pub id: String,
 }
 
@@ -172,7 +174,7 @@ pub struct DevicesConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LightConfig {
-    /// Stable identifier, unique among all devices. Lowercase letters `a-z`,
+    /// Stable identifier, unique among lights. Lowercase letters `a-z`,
     /// digits and single underscores between them.
     pub id: String,
     /// Name shown to the user
@@ -231,8 +233,7 @@ pub enum Code {
 
 /// Checks an identifier.
 ///
-/// Home Assistant has the same rules for entity identifiers. A hyphen is free
-/// to separate the identifier from other parts of a name.
+/// Home Assistant has the same rules for entity identifiers.
 fn is_valid_id(id: &str) -> bool {
     id.split('_').all(|part| {
         !part.is_empty()
@@ -281,7 +282,7 @@ impl LightConfig {
             return invalid(
                 Field::Id,
                 Code::Taken,
-                "id belongs to another device".to_owned(),
+                "id belongs to another light".to_owned(),
             );
         }
         if name.trim().is_empty() {

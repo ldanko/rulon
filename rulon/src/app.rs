@@ -24,10 +24,7 @@ use tracing::error;
 
 use crate::{
     config::{DevicesConfig, InvalidSetting, LightConfig},
-    devices::{
-        Devices,
-        lights::{self, LightState},
-    },
+    devices::{Devices, lights::LightState},
     kbus::{Command, Snapshot},
 };
 
@@ -217,10 +214,12 @@ impl App {
         self.send(Command::TurnOffFreeOutputs)
     }
 
-    /// Returns the state of all lights.
-    pub fn lights(&self) -> Vec<LightState> {
-        let state = self.state.borrow();
-        lights::states(&state.devices.lights, &state.outputs)
+    /// Returns the state of all lights at the time of the call.
+    pub fn lights(&self) -> impl Iterator<Item = LightState> + use<> {
+        // A borrow kept by the iterator would block newer states.
+        let state = self.state.borrow().clone();
+        (0..state.devices.lights.len())
+            .map(move |index| LightState::new(&state.devices.lights[index], &state.outputs))
     }
 
     /// Requests to turn a light on or off.

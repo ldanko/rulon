@@ -11,8 +11,9 @@ allowed_hosts = ["pfc200"]
 
 # Name of this controller. MQTT requires it and uses it as the client ID, so it
 # must be unique at the broker. Allowed are a-z, 0-9 and single underscores.
+# Topics and devices in Home Assistant start with it, so do not change it later.
 [controller]
-id = "pfc200"
+id = "rulon"
 
 # Connection to the MQTT broker. Without this section MQTT is off.
 # [mqtt]
