@@ -13,6 +13,54 @@ const DESK: &str = r#"
     input = 7
 "#;
 
+const MQTT: &str = r#"
+    [controller]
+    id = "pfc200"
+    [mqtt]
+    host = "ha"
+    legacy_prefix = "pfc200/00:30:de:48:18:71"
+"#;
+
+#[test]
+fn mqtt_is_optional_and_hides_the_password() {
+    let with_login = format!("{MQTT}\nlogin = {{ username = 'rulon', password = 'secret' }}");
+
+    let config = Config::parse(&with_login).unwrap();
+
+    let debug = format!("{config:?}");
+    assert!(debug.contains("rulon") && !debug.contains("secret"));
+    let mqtt = config.mqtt.unwrap();
+    assert_eq!(mqtt.port, 1883);
+    assert_eq!(mqtt.login.unwrap().password.0, "secret");
+    assert!(Config::parse("").unwrap().mqtt.is_none());
+}
+
+#[rstest]
+#[case::misspelled_field("login = { username = 'rulon', pasword = '31415' }")]
+#[case::number("login = { username = 'rulon', password = 31415 }")]
+#[case::unclosed_text("login = { username = 'rulon', password = '31415 }")]
+fn configuration_error_hides_the_password(#[case] login: &str) {
+    let result = Config::parse(&format!("{MQTT}{login}"));
+
+    let error = format!("{:#}", result.unwrap_err());
+    assert!(error.starts_with("line 7: "), "{error}");
+    assert!(!error.contains("31415"), "{error}");
+}
+
+#[rstest]
+#[case::empty_prefix("pfc200/00:30:de:48:18:71", "", "legacy_prefix")]
+#[case::slash_after_prefix("pfc200/00:30:de:48:18:71", "pfc200/", "legacy_prefix")]
+#[case::wildcard_in_prefix("pfc200/00:30:de:48:18:71", "pfc200/+", "legacy_prefix")]
+#[case::slash_in_id("\"pfc200\"", "\"home/pfc200\"", "controller id")]
+#[case::no_controller("[controller]\n    id = \"pfc200\"", "", "[controller]")]
+fn mqtt_settings_are_checked(#[case] valid: &str, #[case] invalid: &str, #[case] expected: &str) {
+    let contents = MQTT.replace(valid, invalid);
+
+    let error = Config::parse(&contents).unwrap_err().to_string();
+
+    assert!(error.contains(expected), "{error}");
+}
+
 /// Eight inputs and four outputs
 fn rail() -> Rail {
     Rail::from_modules([Module {

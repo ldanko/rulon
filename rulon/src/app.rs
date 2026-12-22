@@ -10,13 +10,16 @@ use thiserror::Error;
 use tokio::{
     runtime::Handle,
     sync::{
-        Mutex,
+        Mutex, broadcast,
         mpsc::{UnboundedReceiver, UnboundedSender},
         watch,
     },
     task::spawn_blocking,
 };
-use tokio_stream::{Stream, StreamExt, wrappers::WatchStream};
+use tokio_stream::{
+    Stream, StreamExt, once,
+    wrappers::{BroadcastStream, WatchStream},
+};
 use tracing::error;
 
 use crate::{
@@ -27,6 +30,13 @@ use crate::{
     },
     kbus::{Command, Snapshot},
 };
+
+#[cfg(test)]
+mod tests;
+
+/// How many snapshots a slow receiver of [`App::snapshots`] may leave waiting.
+/// The K-Bus loop needs at least 160 ms to fill it with changes from the bus.
+const SNAPSHOT_CAPACITY: usize = 16;
 
 /// A failed request to the application.
 #[derive(Debug, Error)]
@@ -67,6 +77,8 @@ pub struct App {
     rail: Arc<Rail>,
     /// Latest state of channels and devices
     state: watch::Receiver<Arc<Snapshot>>,
+    /// Every state, sent after it becomes the latest one
+    snapshots: broadcast::Sender<Arc<Snapshot>>,
     /// File with the devices. The path never changes. The lock protects the
     /// file: it is held from reading the current devices until the loop uses
     /// the new ones, so that simultaneous changes do not overwrite each other.
@@ -86,14 +98,20 @@ impl App {
     ) -> Option<App> {
         let first = snapshots.recv().await?;
         let (state_tx, state) = watch::channel(Arc::new(first));
+        let (all_tx, _) = broadcast::channel(SNAPSHOT_CAPACITY);
+        let app_tx = all_tx.clone();
         tokio::spawn(async move {
             while let Some(snapshot) = snapshots.recv().await {
-                state_tx.send_replace(Arc::new(snapshot));
+                let snapshot = Arc::new(snapshot);
+                state_tx.send_replace(snapshot.clone());
+                // Nobody may be listening now.
+                let _ = all_tx.send(snapshot);
             }
         });
         Some(App {
             rail: Arc::new(rail),
             state,
+            snapshots: app_tx,
             devices_file: Arc::new(Mutex::new(devices_file)),
             commands,
         })
@@ -103,6 +121,18 @@ impl App {
     /// skips intermediate changes.
     pub fn changes(&self) -> impl Stream<Item = ()> + use<> {
         WatchStream::new(self.state.clone()).map(|_| ())
+    }
+
+    /// Returns the current state and then every later one, so that no short
+    /// change is lost. Use [`App::changes`] if only the latest state matters.
+    ///
+    /// The current state may come twice. A receiver that is more than
+    /// `SNAPSHOT_CAPACITY` states behind skips the oldest ones.
+    pub fn snapshots(&self) -> impl Stream<Item = Arc<Snapshot>> + use<> {
+        // The borrow blocks newer states until the subscription is ready.
+        let current = self.state.borrow();
+        let later = BroadcastStream::new(self.snapshots.subscribe());
+        once(current.clone()).chain(later.filter_map(Result::ok))
     }
 
     /// Returns the modules on the rail.
@@ -160,6 +190,28 @@ impl App {
     pub fn set_input(&self, number: usize, value: bool) -> Result<(), AppError> {
         self.input(number)?;
         self.send(Command::SetInput { number, value })
+    }
+
+    /// Requests a change of an output that no device uses.
+    ///
+    /// The K-Bus loop ignores the request if a device uses the output when the
+    /// request is executed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the output does not exist or the loop has stopped.
+    pub fn set_free_output(&self, number: usize, value: bool) -> Result<(), AppError> {
+        self.output(number)?;
+        self.send(Command::SetFreeOutput { number, value })
+    }
+
+    /// Requests to turn off all outputs that no device uses.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the loop has stopped.
+    pub fn turn_off_free_outputs(&self) -> Result<(), AppError> {
+        self.send(Command::TurnOffFreeOutputs)
     }
 
     /// Returns the state of all lights.

@@ -2,13 +2,14 @@
 
 Home automation application for the WAGO PFC200. This first version shows the
 live state of all digital channels in a web panel, a JSON API and an MCP
-server, and controls lights with push buttons. It does not use MQTT yet.
+server, and controls lights with push buttons. Other channels work over MQTT
+like in the old bridge.
 
 Rulon will replace [kbus_mqtt_bridge](../kbus_mqtt_bridge/). Only one process
 can use K-Bus, so the two cannot run on a controller at the same time.
 
-**Do not run this version on a controller in use.** It takes over K-Bus and
-turns all outputs off at startup.
+**Do not run this version on a controller in use.** It has not been tested on
+one yet. It takes over K-Bus and turns all outputs off at startup.
 
 ## Development environment
 
@@ -99,6 +100,41 @@ during startup.
 ### Logging
 
 `RUST_LOG` sets the log level. The default is `info`.
+
+## MQTT
+
+Rulon serves the topics of `kbus_mqtt_bridge`, so the existing automation keeps
+working. Add the `[mqtt]` section to the configuration to turn it on. See the
+[example](config.toml). It requires `id` in the `[controller]` section, the name
+of the controller at the broker. `legacy_prefix` is the beginning of the topics. The
+bridge built it from its device name and the MAC address of the controller.
+
+| Topic after the prefix | Purpose |
+| --- | --- |
+| `/input/{number}` | Rulon publishes `true` or `false` when an input changes, with QoS 1 and without retain |
+| `/output/{number}` | Rulon sets the output. It accepts `true`, `on`, `ON` or the byte `0x01`, and `false`, `off`, `OFF` or the byte `0x00` |
+
+These topics work only for channels that no light uses. Rulon does not publish
+an input of a light and ignores messages for its output, also retained ones. An
+input changed in the panel, API or MCP is published like a change of its switch.
+
+After connecting, Rulon publishes `true` for each active input, and retained
+messages set the outputs. When the connection is lost, Rulon turns off all
+outputs that no light uses, because nothing else can control them. Lights keep
+their state and work without the broker. Changes of inputs from that time are
+not published later.
+
+Rulon notices at once that the broker has closed the connection. If the broker
+disappears from the network, it takes up to a minute. Rulon then tries to
+connect every few seconds.
+
+The password is hidden when Rulon logs its configuration. Let only the user
+running Rulon read the file.
+
+For development, use the simulated K-Bus with a separate broker and Home
+Assistant. Do not connect it to the broker of the house.
+
+The bridge also has the topics `status` and `heartbeat`. Rulon does not.
 
 ## Panel languages
 

@@ -15,7 +15,7 @@ use std::{
 };
 
 use anyhow::Context;
-use kbus::{KBus, ProcessData};
+use kbus::{KBus, ProcessData, ProcessDataView};
 #[cfg(not(kbus_hardware))]
 use kbus::{Module, ProcessRegion, Rail};
 use tokio::sync::{
@@ -37,7 +37,8 @@ const CYCLE: Duration = Duration::from_millis(10);
 #[cfg(kbus_hardware)]
 const PRIORITY: i32 = 40;
 
-/// State of all channels and devices after a bus cycle.
+/// State of all channels and devices after a bus cycle or a requested change of
+/// an input.
 #[derive(Debug, Clone)]
 pub struct Snapshot {
     /// Inputs as last changed by the bus or the application
@@ -66,6 +67,15 @@ pub enum Command {
         /// Requested state
         on: bool,
     },
+    /// Sets an output, unless a device uses it at that moment.
+    SetFreeOutput {
+        /// Zero-based output number
+        number: usize,
+        /// Requested state
+        value: bool,
+    },
+    /// Turns off all outputs that no device uses.
+    TurnOffFreeOutputs,
     /// Replaces all devices.
     ReplaceDevices(Devices),
 }
@@ -156,6 +166,24 @@ fn run(
     let mut sampled = ProcessData::from_bitslice(bus.inputs());
     let mut inputs = sampled.clone();
     let mut previous: Option<Snapshot> = None;
+    // Sends the state if it has changed. The first call always sends it.
+    let mut report = |inputs: &ProcessData, outputs: &ProcessDataView, devices: &Devices| {
+        let changed = previous.as_ref().is_none_or(|previous| {
+            previous.inputs != *inputs
+                || previous.outputs.as_bitslice() != outputs
+                || !Arc::ptr_eq(&previous.devices, devices.config())
+        });
+        if changed {
+            let snapshot = Snapshot {
+                inputs: inputs.clone(),
+                outputs: ProcessData::from_bitslice(outputs),
+                devices: devices.config().clone(),
+            };
+            previous = Some(snapshot.clone());
+            // The bus must keep running if the panel is gone.
+            let _ = snapshot_tx.send(snapshot);
+        }
+    };
     let mut started = Instant::now();
 
     while !cancellation.is_cancelled() {
@@ -179,30 +207,21 @@ fn run(
                         input.set(value);
                     }
                     devices.update(&inputs, bus.outputs_mut());
+                    // The next command may change the input back.
+                    report(&inputs, bus.outputs(), &devices);
                 }
                 Command::SetLight { id, on } => devices.set_light(&id, on, bus.outputs_mut()),
+                Command::SetFreeOutput { number, value } => {
+                    devices.set_free_output(number, value, bus.outputs_mut());
+                }
+                Command::TurnOffFreeOutputs => devices.turn_off_free_outputs(bus.outputs_mut()),
                 Command::ReplaceDevices(latest) => {
                     devices.replace(latest, &inputs, bus.outputs_mut());
                 }
             }
         }
 
-        // The first cycle always reports the state.
-        let changed = previous.as_ref().is_none_or(|previous| {
-            previous.inputs != inputs
-                || previous.outputs.as_bitslice() != bus.outputs()
-                || !Arc::ptr_eq(&previous.devices, devices.config())
-        });
-        if changed {
-            let snapshot = Snapshot {
-                inputs: inputs.clone(),
-                outputs: ProcessData::from_bitslice(bus.outputs()),
-                devices: devices.config().clone(),
-            };
-            previous = Some(snapshot.clone());
-            // The bus must keep running if the panel is gone.
-            let _ = snapshot_tx.send(snapshot);
-        }
+        report(&inputs, bus.outputs(), &devices);
 
         // A late cycle moves the schedule instead of causing a burst of cycles.
         let now = Instant::now();

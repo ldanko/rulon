@@ -53,11 +53,107 @@ async fn last_change_of_an_input_wins() {
         controller.set_input_bit(0, true).unwrap();
         assert_eq!(inputs_on().await, [0, 5]);
 
+        // Both requests may run in the same cycle.
+        request(7, true);
+        request(7, false);
+        assert_eq!(inputs_on().await, [0, 5, 7]);
+        assert_eq!(inputs_on().await, [0, 5]);
+
         cancellation.cancel();
         done.await.unwrap().unwrap();
     })
     .await
     .unwrap();
+}
+
+/// Creates a light with the given identifier on an output.
+fn light(id: &str, output: usize, input: Option<usize>) -> LightConfig {
+    LightConfig {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        area: None,
+        output,
+        input,
+    }
+}
+
+#[tokio::test]
+async fn output_of_a_device_ignores_requests_for_free_outputs() {
+    let set = |number, value| Command::SetFreeOutput { number, value };
+    let replace = |lights| {
+        let config = Arc::new(DevicesConfig { lights });
+        Command::ReplaceDevices(Devices::new(config))
+    };
+    let turn_on = |id: &str| Command::SetLight {
+        id: id.to_owned(),
+        on: true,
+    };
+    // Each step runs in a separate cycle. Commands in one step run in order.
+    let steps = [
+        (vec![set(1, true), set(2, true), set(90, true)], vec![1, 2]),
+        // The request was sent before the light, but runs after it.
+        (
+            vec![
+                set(1, false),
+                replace(vec![light("desk", 1, None)]),
+                set(1, true),
+            ],
+            vec![2],
+        ),
+        (vec![turn_on("desk")], vec![1, 2]),
+        (vec![set(1, false), set(3, true)], vec![1, 2, 3]),
+        (vec![Command::TurnOffFreeOutputs], vec![1]),
+    ];
+    let (command_tx, command_rx) = unbounded_channel();
+    let (snapshot_tx, mut snapshots) = unbounded_channel();
+    let (mut bus, _controller) = KBus::simulated(simulated_rail().unwrap());
+    let (history_tx, mut history) = unbounded_channel();
+    bus.on_cycle(move |image| {
+        let _ = history_tx.send(image.outputs().iter_ones().collect::<Vec<_>>());
+    })
+    .unwrap();
+    let _done = spawn(
+        bus,
+        Devices::new(Arc::default()),
+        command_rx,
+        snapshot_tx,
+        CancellationToken::new(),
+    )
+    .unwrap();
+    snapshots.recv().await.unwrap();
+
+    let mut expected = vec![vec![]];
+    for (commands, outputs) in steps {
+        for command in commands {
+            command_tx.send(command).unwrap();
+        }
+        timeout(Duration::from_secs(2), async {
+            while snapshots
+                .recv()
+                .await
+                .unwrap()
+                .outputs
+                .iter_ones()
+                .ne(outputs.iter().copied())
+            {}
+        })
+        .await
+        .unwrap();
+        expected.push(outputs);
+    }
+
+    let mut transferred = Vec::new();
+    timeout(Duration::from_secs(2), async {
+        while transferred.len() < expected.len() {
+            let outputs = history.recv().await.unwrap();
+            if transferred.last() != Some(&outputs) {
+                transferred.push(outputs);
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(transferred, expected);
 }
 
 fn off() -> Command {

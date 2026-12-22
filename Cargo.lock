@@ -1216,6 +1216,7 @@ dependencies = [
  "libc",
  "rmcp",
  "rstest",
+ "rumqttc",
  "rust-embed",
  "schemars",
  "serde",

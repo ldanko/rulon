@@ -8,7 +8,7 @@ and share one Cargo.lock.
 
 | Package | Purpose |
 | --- | --- |
-| [rulon](rulon/) | Home automation application with a web panel, API and MCP server |
+| [rulon](rulon/) | Home automation application with a web panel, API, MCP server and MQTT |
 | [panel](panel/) | Web panel embedded in Rulon |
 | [kbus_mqtt_bridge](kbus_mqtt_bridge/) | Legacy MQTT bridge and its configuration and startup script |
 | [kbus](kbus/) | High-level K-Bus interface for the selected target |

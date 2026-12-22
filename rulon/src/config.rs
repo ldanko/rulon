@@ -1,17 +1,19 @@
 //! Configuration of the application and devices
 
 use std::{
+    fmt::{self, Debug, Formatter},
     fs::{self, File},
     io::{ErrorKind, Write},
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
 };
 
-use anyhow::Context;
+use anyhow::{Context, anyhow, ensure};
 use kbus::Rail;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use toml::Value;
 use tracing::info;
 
 #[cfg(test)]
@@ -25,6 +27,10 @@ pub struct Config {
     pub devices: PathBuf,
     /// Web panel, API and MCP server
     pub http: HttpConfig,
+    /// Identity of this controller. MQTT requires it.
+    pub controller: Option<ControllerConfig>,
+    /// Connection to the MQTT broker. Without it MQTT is off.
+    pub mqtt: Option<MqttConfig>,
 }
 
 impl Default for Config {
@@ -32,6 +38,8 @@ impl Default for Config {
         Config {
             devices: "devices.toml".into(),
             http: HttpConfig::default(),
+            controller: None,
+            mqtt: None,
         }
     }
 }
@@ -55,6 +63,80 @@ impl Default for HttpConfig {
     }
 }
 
+/// Identity of the controller.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ControllerConfig {
+    /// Name of the controller at the MQTT broker, where it must be unique. The
+    /// same characters are allowed as in an identifier of a device.
+    pub id: String,
+}
+
+/// Connection to the MQTT broker.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MqttConfig {
+    /// Host name or IP address of the broker
+    pub host: String,
+    /// Port of the broker
+    #[serde(default = "default_mqtt_port")]
+    pub port: u16,
+    /// Login for a broker that requires it
+    pub login: Option<Login>,
+    /// Beginning of the topics of `kbus_mqtt_bridge`, without the slash at the
+    /// end. The bridge used its device name and the MAC address.
+    pub legacy_prefix: String,
+}
+
+const fn default_mqtt_port() -> u16 {
+    1883
+}
+
+/// Login to the MQTT broker.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Login {
+    /// User name
+    pub username: String,
+    /// Password
+    pub password: Password,
+}
+
+/// A password that does not appear in logs.
+#[derive(Deserialize)]
+#[serde(try_from = "Value")]
+pub struct Password(pub String);
+
+impl Debug for Password {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str("***")
+    }
+}
+
+impl TryFrom<Value> for Password {
+    type Error = &'static str;
+
+    /// The default error for a wrong type would contain the value.
+    fn try_from(value: Value) -> Result<Password, &'static str> {
+        match value {
+            Value::String(password) => Ok(Password(password)),
+            _ => Err("password must be a string"),
+        }
+    }
+}
+
+impl MqttConfig {
+    fn check(&self) -> Result<(), anyhow::Error> {
+        let prefix = &self.legacy_prefix;
+        ensure!(
+            !prefix.is_empty() && !prefix.ends_with('/') && !prefix.contains(['+', '#']),
+            "invalid legacy_prefix {prefix:?}: it must not be empty, end with a slash or contain \
+             + or #"
+        );
+        Ok(())
+    }
+}
+
 impl Config {
     /// Loads the configuration from a TOML file.
     ///
@@ -64,7 +146,31 @@ impl Config {
     pub fn load(path: &Path) -> Result<Config, anyhow::Error> {
         let contents = fs::read_to_string(path)
             .with_context(|| format!("failed to read {}", path.display()))?;
-        toml::from_str(&contents).with_context(|| format!("failed to parse {}", path.display()))
+        Config::parse(&contents).with_context(|| format!("failed to parse {}", path.display()))
+    }
+
+    fn parse(contents: &str) -> Result<Config, anyhow::Error> {
+        let config: Config = toml::from_str(contents).map_err(|err| {
+            // The full error quotes the line, which may contain the password.
+            let start = err.span().map_or(0, |span| span.start);
+            let line_ends = contents.bytes().take(start).filter(|byte| *byte == b'\n');
+            anyhow!("line {}: {}", line_ends.count() + 1, err.message())
+        })?;
+        if let Some(ControllerConfig { id }) = &config.controller {
+            ensure!(
+                is_valid_id(id),
+                "invalid controller id {id:?}: it may have only a-z, 0-9 and single underscores \
+                 between them"
+            );
+        }
+        if let Some(mqtt) = &config.mqtt {
+            ensure!(
+                config.controller.is_some(),
+                "mqtt requires id in [controller]"
+            );
+            mqtt.check()?;
+        }
+        Ok(config)
     }
 }
 
@@ -222,6 +328,16 @@ impl LightConfig {
 }
 
 impl DevicesConfig {
+    /// Checks whether a device uses the input.
+    pub fn uses_input(&self, number: usize) -> bool {
+        self.lights.iter().any(|light| light.input == Some(number))
+    }
+
+    /// Checks whether a device uses the output.
+    pub fn uses_output(&self, number: usize) -> bool {
+        self.lights.iter().any(|light| light.output == number)
+    }
+
     /// Loads the devices from a TOML file and checks them against the rail.
     ///
     /// A missing file means that there are no devices.

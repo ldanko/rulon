@@ -43,6 +43,22 @@ impl Devices {
         self.lights.set(id, on, outputs);
     }
 
+    /// Sets an output that no device uses. Another output does not change.
+    pub fn set_free_output(&self, number: usize, value: bool, outputs: &mut ProcessDataView) {
+        if !self.config.uses_output(number)
+            && let Some(mut output) = outputs.get_mut(number)
+        {
+            output.set(value);
+        }
+    }
+
+    /// Turns off all outputs that no device uses.
+    pub fn turn_off_free_outputs(&self, outputs: &mut ProcessDataView) {
+        for number in 0..outputs.len() {
+            self.set_free_output(number, false, outputs);
+        }
+    }
+
     /// Replaces the devices and turns off outputs that no device uses anymore.
     ///
     /// Other outputs keep their state. A button that is held during the change
@@ -55,14 +71,7 @@ impl Devices {
     ) {
         let previous = mem::replace(self, devices);
         for LightConfig { output, .. } in &previous.config.lights {
-            if !self
-                .config
-                .lights
-                .iter()
-                .any(|light| light.output == *output)
-            {
-                outputs.set(*output, false);
-            }
+            self.set_free_output(*output, false, outputs);
         }
         // New buttons start as pressed. Read them now to notice a press that
         // comes in the next cycle.

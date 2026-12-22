@@ -22,6 +22,7 @@ mod config;
 mod devices;
 mod http;
 mod kbus;
+mod mqtt;
 
 fn load_config() -> Result<Config, anyhow::Error> {
     let mut args = env::args_os().skip(1);
@@ -66,6 +67,9 @@ async fn run() -> Result<(), anyhow::Error> {
 
     // `None` means that the bus loop has ended. `bus_done` below returns its error.
     if let Some(app) = App::start(rail, config.devices, command_tx, snapshots).await {
+        if let (Some(controller), Some(mqtt_config)) = (config.controller, config.mqtt) {
+            tokio::spawn(mqtt::run(controller, mqtt_config, app.clone()));
+        }
         tokio::spawn(async move {
             // The bus loop keeps working without the server.
             if let Err(err) = http::serve(config.http, app).await {

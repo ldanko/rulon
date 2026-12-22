@@ -8,3 +8,18 @@ devices = "devices.toml"
 listen = "0.0.0.0:8080"
 # Host names that clients may use. IP addresses and localhost always work.
 allowed_hosts = ["pfc200"]
+
+# Name of this controller. MQTT requires it and uses it as the client ID, so it
+# must be unique at the broker. Allowed are a-z, 0-9 and single underscores.
+[controller]
+id = "pfc200"
+
+# Connection to the MQTT broker. Without this section MQTT is off.
+# [mqtt]
+# host = "ha"
+# The default port is 1883.
+# port = 1883
+# Only for a broker that requires a login
+# login = { username = "rulon", password = "secret" }
+# Topics of kbus_mqtt_bridge start with its device name and MAC address.
+# legacy_prefix = "pfc200/00:30:de:48:18:71"

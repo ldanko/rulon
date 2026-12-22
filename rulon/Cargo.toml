@@ -17,6 +17,7 @@ workspace = true
 anyhow.workspace = true
 axum.workspace = true
 rmcp.workspace = true
+rumqttc.workspace = true
 rust-embed.workspace = true
 schemars.workspace = true
 serde.workspace = true
