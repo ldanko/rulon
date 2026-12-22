@@ -46,6 +46,21 @@ tasks:
     cmds:
       - scp target/armv7-unknown-linux-gnueabihf/release/rulon rulon/scripts/S99_rulon admin@pfc200:~/
 
+  ha-test:reset:
+    desc: Start a new test Home Assistant and broker, deleting the previous ones
+    dir: ha-test
+    cmds:
+      - docker compose down --volumes
+      - docker compose run --rm -T --no-deps homeassistant cp -r /test/config/. /config/
+      - docker compose up --detach
+      - docker compose exec -T homeassistant python3 /test/setup.py
+
+  ha-test:down:
+    desc: Delete the test Home Assistant and broker with their data
+    dir: ha-test
+    cmds:
+      - docker compose down --volumes
+
   deploy:
     desc: Stage the ARM release binary in the admin home directory without restarting the bridge
     deps: [build:arm:release]

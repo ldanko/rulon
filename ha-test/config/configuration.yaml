@@ -1,0 +1,37 @@
+# Only the integrations that the tests need
+homeassistant:
+  name: Rulon test
+  time_zone: Europe/Warsaw
+  unit_system: metric
+  country: PL
+  packages: !include_dir_named packages
+
+frontend:
+config:
+history:
+logbook:
+energy:
+recorder:
+  commit_interval: 1
+
+# Lights controlled by the old automation, as in the house
+mqtt:
+  light:
+    - unique_id: light.office.main
+      default_entity_id: light.office_main
+      name: "Gabinet światło główne"
+      state_topic: "home/office/light/main/state"
+      command_topic: "home/office/light/main/command"
+      payload_on: "ON"
+      payload_off: "OFF"
+      qos: 2
+      retain: true
+    - unique_id: light.living_room.main
+      default_entity_id: light.living_room_main
+      name: "Salon światło główne"
+      state_topic: "home/living_room/light/main/state"
+      command_topic: "home/living_room/light/main/command"
+      payload_on: "ON"
+      payload_off: "OFF"
+      qos: 2
+      retain: true

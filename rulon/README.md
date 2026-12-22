@@ -181,8 +181,9 @@ connect every few seconds.
 The password is hidden when Rulon logs its configuration. Let only the user
 running Rulon read the file.
 
-For development, use the simulated K-Bus with a separate broker and Home
-Assistant. Do not connect it to the broker of the house.
+For development, use the simulated K-Bus with the separate broker and Home
+Assistant from [ha-test](../ha-test/). Do not connect it to the broker of the
+house.
 
 The bridge also has the topics `status` and `heartbeat`. Rulon does not.
 

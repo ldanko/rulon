@@ -13,6 +13,7 @@ and share one Cargo.lock.
 | [kbus_mqtt_bridge](kbus_mqtt_bridge/) | Legacy MQTT bridge and its configuration and startup script |
 | [kbus](kbus/) | High-level K-Bus interface for the selected target |
 | [kbus-sys](kbus-sys/) | WAGO DAL bindings for hardware builds |
+| [ha-test](ha-test/) | Home Assistant and an MQTT broker for tests |
 
 ## Host
 
@@ -71,6 +72,7 @@ target selection for the duration of the command.
 | `task rulon:build:release` | Rulon host release build with the web panel |
 | `task rulon:build:arm:release` | Rulon hardware release build with the web panel |
 | `task rulon:deploy` | Build Rulon and copy it to the admin home directory of the controller without starting it |
+| `task ha-test:reset` | Start a new test Home Assistant and broker |
 | `task test` | Host library and application tests with simulation |
 | `task fmt` | Format all packages with installed nightly rustfmt |
 | `task deploy` | Build and copy the ARM release to the admin home directory without restarting the bridge |

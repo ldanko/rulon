@@ -1,0 +1,23 @@
+# Power and energy of lights, as in the house
+template:
+  - sensor:
+    - name: "Gabinet moc żarówek"
+      unique_id: power.office.main_light
+      state: >
+        {% from 'power_macros.jinja' import power_state %}
+        {{ power_state('light.office_main', 41.4) }}
+      availability: "{{ has_value('light.office_main') }}"
+      unit_of_measurement: "W"
+      device_class: power
+      state_class: measurement
+
+sensor:
+  - platform: integration
+    source: sensor.gabinet_moc_zarowek
+    unique_id: energy.office.main_light
+    name: "Gabinet energia żarówek"
+    unit_prefix: k
+    method: trapezoidal
+    round: 2
+    max_sub_interval:
+      minutes: 5

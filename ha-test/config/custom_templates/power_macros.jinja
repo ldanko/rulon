@@ -1,0 +1,3 @@
+{% macro power_state(src, rated) -%}
+  {{ rated if is_state(src, 'on') else 0 }}
+{%- endmacro %}

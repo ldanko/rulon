@@ -1,0 +1,37 @@
+# Home Assistant and Mosquitto for tests, without access to other networks.
+# See README.md.
+name: rulon-ha-test
+
+services:
+  mosquitto:
+    image: docker.io/library/eclipse-mosquitto:2.1.2-alpine
+    # Podman may be configured to use the user of the host.
+    user: root
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto:/mosquitto/data
+    ports:
+      - "127.0.0.1:18830:1883"
+    networks: [test]
+
+  homeassistant:
+    # The same version as in the house
+    image: ghcr.io/home-assistant/home-assistant:2026.12.3
+    user: root
+    environment:
+      TZ: Europe/Warsaw
+    volumes:
+      - homeassistant:/config
+      - ./config:/test/config:ro
+      - ./setup.py:/test/setup.py:ro
+    ports:
+      - "127.0.0.1:18123:8123"
+    networks: [test]
+
+networks:
+  test:
+    internal: true
+
+volumes:
+  mosquitto:
+  homeassistant:
