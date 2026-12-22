@@ -45,6 +45,8 @@
     "outputTaken": "{{number}} – zajęte: {{owner}}",
     "input": "Wejście z klawiszem (opcjonalne)",
     "none": "Brak",
+    "maxOutage": "Najdłuższa przerwa w minutach (opcjonalna)",
+    "maxOutageHint": "Po restarcie lub zaniku prądu światło wraca do poprzedniego stanu, chyba że przerwa była dłuższa. Puste pole: zawsze, 0: nigdy. Po zaniku prądu przerwa może wyjść do 10 minut za długa.",
     "id": "ID",
     "enabled": "Aktywne",
     "enabledHint": "Nieaktywne światło gaśnie i na nic nie reaguje, ale zachowuje swoje wejście i wyjście.",

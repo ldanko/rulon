@@ -10,6 +10,7 @@ fn light(output: usize, input: Option<usize>) -> LightConfig {
         enabled: true,
         output,
         input,
+        max_outage_minutes: None,
     }
 }
 

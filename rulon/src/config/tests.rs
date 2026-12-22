@@ -120,6 +120,7 @@ fn saved_devices_replace_the_file() {
         enabled: true,
         output: 0,
         input: None,
+        max_outage_minutes: None,
     });
 
     devices.save(&path).unwrap();

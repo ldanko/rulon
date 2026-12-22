@@ -47,7 +47,7 @@ async fn edited_lights_apply_at_once_and_survive_a_restart(#[case] use_mcp: bool
     let router = running_application(file.clone()).await;
     let desk = json!({"id": "desk", "name": "Desk", "area": null, "enabled": true, "output": 50, "input": 13});
     let hall = json!({"id": "hall", "name": "Hall", "area": "Hall", "enabled": true, "output": 51, "input": null});
-    let lamp = json!({"id": "lamp", "name": "Lamp", "area": "Hall", "enabled": true, "output": 52, "input": 13});
+    let lamp = json!({"id": "lamp", "name": "Lamp", "area": "Hall", "enabled": true, "output": 52, "input": 13, "max_outage_minutes": 30});
 
     if use_mcp {
         for (tool, arguments) in [
@@ -79,6 +79,7 @@ async fn edited_lights_apply_at_once_and_survive_a_restart(#[case] use_mcp: bool
             "enabled": true,
             "output": 52,
             "input": 13,
+            "max_outage_minutes": 30,
             "on": false
         }
     ]);

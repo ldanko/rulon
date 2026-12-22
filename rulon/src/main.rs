@@ -1,6 +1,12 @@
 //! Home automation application for the WAGO PFC200
 
-use std::{env, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
+use std::{
+    env,
+    path::PathBuf,
+    process::ExitCode,
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
 use anyhow::{Context, bail};
 use tokio::{
@@ -16,14 +22,17 @@ use crate::{
     app::App,
     config::{Config, DevicesConfig},
     devices::Devices,
+    saved_state::SavedState,
 };
 
 mod app;
 mod config;
 mod devices;
+mod file;
 mod http;
 mod kbus;
 mod mqtt;
+mod saved_state;
 
 /// How long to wait for unfinished work, such as saving devices, before exiting
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
@@ -63,16 +72,23 @@ async fn run(config: Config) -> Result<(), anyhow::Error> {
     let (command_tx, command_rx) = unbounded_channel();
     let (snapshot_tx, snapshots) = unbounded_channel();
 
-    let bus = kbus::open_bus()?;
-    let devices = Devices::new(Arc::new(DevicesConfig::load(&config.devices, bus.rail())?));
+    let mut bus = kbus::open_bus()?;
+    let devices = DevicesConfig::load(&config.devices, bus.rail())?;
+    // The first bus cycle already sends these outputs, so lights do not blink.
+    if let Some(state) = SavedState::load(&config.state) {
+        state.restore(SystemTime::now(), &devices, bus.outputs_mut());
+    }
+    let devices = Devices::new(Arc::new(devices));
     let rail = bus.rail().clone();
     let bus_done = kbus::spawn(bus, devices, command_rx, snapshot_tx, cancellation.clone())?;
 
+    let mut saving = None;
     // `None` means that the bus loop has ended. `bus_done` below returns its error.
     if let Some(app) = App::start(rail, config.devices, command_tx, snapshots).await {
         if let (Some(controller), Some(mqtt_config)) = (config.controller, config.mqtt) {
             tokio::spawn(mqtt::run(controller, mqtt_config, app.clone()));
         }
+        saving = Some(tokio::spawn(saved_state::follow(config.state, app.clone())));
         tokio::spawn(async move {
             // The bus loop keeps working without the server.
             if let Err(err) = http::serve(config.http, app).await {
@@ -84,8 +100,14 @@ async fn run(config: Config) -> Result<(), anyhow::Error> {
     cancellation.cancelled().await;
     info!("Shutting down");
 
-    bus_done
-        .await
+    let result = bus_done.await;
+    // The end of the bus loop ends the saving, which first writes the last state.
+    if let Some(saving) = saving
+        && saving.await.is_err()
+    {
+        error!("Saving the state panicked");
+    }
+    result
         .context("K-Bus thread panicked")?
         .context("K-Bus thread failed")
 }

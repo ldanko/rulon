@@ -27,6 +27,11 @@ export interface LightConfig {
   output: number;
   /** Input with the push button of the light */
   input: number | null;
+  /**
+   * Longest outage in minutes after which the light returns to its previous
+   * state. It always returns with `null` and never with 0.
+   */
+  max_outage_minutes: number | null;
 }
 
 export interface Light extends LightConfig {

@@ -43,6 +43,8 @@
     "outputTaken": "{{number}} – taken: {{owner}}",
     "input": "Input with a push button (optional)",
     "none": "None",
+    "maxOutage": "Longest outage in minutes (optional)",
+    "maxOutageHint": "After a restart or a power cut the light returns to its previous state, unless the outage was longer. Empty: always, 0: never. After a power cut the outage may seem up to 10 minutes longer.",
     "id": "ID",
     "enabled": "Enabled",
     "enabledHint": "A disabled light turns off and does not react to anything, but keeps its input and output.",

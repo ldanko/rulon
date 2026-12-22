@@ -1,6 +1,6 @@
 //! Topics of the controller and its devices
 
-use super::lights;
+use serde_json::Value;
 
 #[cfg(test)]
 mod tests;
@@ -11,10 +11,6 @@ pub const HOME_ASSISTANT_STATUS: &str = "homeassistant/status";
 
 /// Topics where Home Assistant discovers devices, also those of other programs
 pub const DISCOVERY_FILTER: &str = "homeassistant/device/+/config";
-
-/// Classes of devices that Home Assistant can discover. The name of a class must
-/// not contain an underscore, which separates it from the identifier.
-const CLASSES: [&str; 1] = [lights::CLASS];
 
 /// Topics of one controller.
 #[derive(Debug, Clone)]
@@ -48,7 +44,8 @@ impl Topics {
         format!("{}/status", self.controller)
     }
 
-    /// Returns the topics of a device.
+    /// Returns the topics of a device. The name of a class must not contain an
+    /// underscore, which separates it from the identifier.
     pub fn device(&self, class: &str, id: &str) -> DeviceTopics {
         let unique_id = format!("{}_{class}_{id}", self.controller);
         let topic = |name| format!("{}/{class}/{id}/{name}", self.controller);
@@ -71,17 +68,25 @@ impl Topics {
             .split_once('/')
     }
 
-    /// Reads the class and the identifier of a device from a discovery topic.
+    /// Recognizes a device of this controller by its discovery message.
     ///
-    /// Returns `None` for a device of another program or controller. An unknown
-    /// class may be a part of the name of another controller.
-    pub fn parse_discovery<'a>(&self, topic: &'a str) -> Option<(&'a str, &'a str)> {
-        topic
+    /// Returns `None` for a device of another program or controller. The topic
+    /// is not enough, because `rulon_light_light_kitchen` may belong to `rulon`
+    /// or to `rulon_light`. The description contains topics with slashes, which
+    /// identifiers cannot have.
+    pub fn parse_discovery(&self, topic: &str, description: &[u8]) -> Option<DeviceTopics> {
+        let (class, id) = topic
             .strip_prefix("homeassistant/device/")?
             .strip_suffix("/config")?
             .strip_prefix(&self.controller)?
             .strip_prefix('_')?
-            .split_once('_')
-            .filter(|(class, _)| CLASSES.contains(class))
+            .split_once('_')?;
+        let device = self.device(class, id);
+        let description: Value = serde_json::from_slice(description).ok()?;
+        description["availability"]
+            .as_array()?
+            .iter()
+            .any(|availability| availability["topic"] == device.availability)
+            .then_some(device)
     }
 }

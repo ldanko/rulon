@@ -42,6 +42,7 @@ fn snapshot(inputs: [bool; 3], used_inputs: &[usize]) -> Snapshot {
         enabled: true,
         output: input,
         input: Some(input),
+        max_outage_minutes: None,
     };
     Snapshot {
         inputs: inputs.iter().collect(),

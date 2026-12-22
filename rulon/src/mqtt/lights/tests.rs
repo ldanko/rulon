@@ -13,6 +13,7 @@ fn light() -> LightState {
             enabled: true,
             output: 50,
             input: None,
+            max_outage_minutes: None,
         },
         on: false,
     }
@@ -64,6 +65,16 @@ fn discovery_describes_the_light() {
             { "topic": "rulon/light/office_main/availability" },
         ])
     );
+}
+
+#[test]
+fn published_light_is_recognized_later() {
+    let topics = Topics::new("rulon");
+    let [(topic, payload), ..] = messages(&topics, &light());
+
+    let result = topics.parse_discovery(&topic, payload.as_bytes());
+
+    assert_eq!(result, Some(topics.device(CLASS, "office_main")));
 }
 
 #[rstest]

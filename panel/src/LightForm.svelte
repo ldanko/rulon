@@ -29,6 +29,7 @@
   let enabled = $state(edited?.enabled ?? true);
   let output = $state(edited?.output);
   let input = $state(edited?.input ?? null);
+  let maxOutage = $state(edited?.max_outage_minutes ?? null);
   // Undefined until the user changes the suggested identifier
   let typedId = $state(edited?.id);
 
@@ -106,6 +107,8 @@
       enabled,
       output,
       input,
+      // An empty field may also be undefined.
+      max_outage_minutes: maxOutage ?? null,
     };
     if (!edited) {
       run(() => addLight(config));
@@ -207,6 +210,19 @@
         </select>
       </label>
       {@render problem("input")}
+    </div>
+    <div>
+      <label>
+        {t("form.maxOutage")}
+        <input
+          type="number"
+          min="0"
+          step="1"
+          bind:value={maxOutage}
+          aria-describedby="light-max-outage-hint"
+        />
+      </label>
+      <p id="light-max-outage-hint">{t("form.maxOutageHint")}</p>
     </div>
     <div>
       <label>

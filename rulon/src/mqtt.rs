@@ -201,10 +201,8 @@ async fn receive(
                     continue;
                 }
                 if matches(topic, DISCOVERY_FILTER) {
-                    if let Some((class, id)) = topics.parse_discovery(topic)
-                        && !message.payload.is_empty()
-                    {
-                        let _ = news.send(News::Found(topics.device(class, id)));
+                    if let Some(device) = topics.parse_discovery(topic, &message.payload) {
+                        let _ = news.send(News::Found(device));
                     }
                     continue;
                 }
@@ -285,11 +283,11 @@ pub async fn run(controller: ControllerConfig, config: MqttConfig, app: App) {
                     &app,
                 )
                 .await;
-                warn!(broker, error = format!("{err:#}"), "MQTT connection lost");
                 if app.turn_off_free_outputs().is_err() {
                     // The bus loop has ended, so nothing is left to control.
                     return;
                 }
+                warn!(broker, error = format!("{err:#}"), "MQTT connection lost");
             }
             // One message is enough for a broker that is off for a long time.
             Err(err) if !failure_logged => {

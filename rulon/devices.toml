@@ -11,3 +11,6 @@ enabled = true
 output = 50
 # Optional input with a momentary push button. Each press toggles the light.
 input = 13
+# Optional longest outage in minutes. After a longer one the light stays off.
+# Without it the light always returns to its previous state, with 0 never.
+max_outage_minutes = 60

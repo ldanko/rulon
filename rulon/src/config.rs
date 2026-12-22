@@ -2,8 +2,8 @@
 
 use std::{
     fmt::{self, Debug, Formatter},
-    fs::{self, File},
-    io::{ErrorKind, Write},
+    fs,
+    io::ErrorKind,
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
 };
@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::info;
 
+use crate::file;
+
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +26,8 @@ mod tests;
 pub struct Config {
     /// File with the devices. A relative path starts in the working directory.
     pub devices: PathBuf,
+    /// File with the state that survives a restart. Rulon writes it.
+    pub state: PathBuf,
     /// Web panel, API and MCP server
     pub http: HttpConfig,
     /// Identity of this controller. MQTT requires it.
@@ -36,6 +40,7 @@ impl Default for Config {
     fn default() -> Config {
         Config {
             devices: "devices.toml".into(),
+            state: "state.toml".into(),
             http: HttpConfig::default(),
             controller: None,
             mqtt: None,
@@ -189,6 +194,11 @@ pub struct LightConfig {
     /// Zero-based number of the input with a momentary push button that toggles
     /// the light. Several devices may share an input.
     pub input: Option<usize>,
+    /// Longest outage in minutes after which the light returns to its previous
+    /// state, for example after a restart or a power cut. After a longer one it
+    /// stays off. Without a value it always returns, with 0 never. After a power
+    /// cut the outage may seem up to 10 minutes longer than it was.
+    pub max_outage_minutes: Option<u32>,
 }
 
 /// A setting that breaks a rule.
@@ -262,6 +272,7 @@ impl LightConfig {
             enabled: _,
             output,
             input,
+            max_outage_minutes: _,
         } = self;
         let invalid = |field, code, problem: String| {
             Err(InvalidSetting {
@@ -382,20 +393,7 @@ impl DevicesConfig {
             "# Written by rulon. Stop it before editing this file.\n\n{}",
             toml::to_string(self).context("failed to serialize devices")?
         );
-        let temporary = path.with_added_extension("tmp");
-        let directory = match path.parent() {
-            Some(parent) if !parent.as_os_str().is_empty() => parent,
-            _ => Path::new("."),
-        };
-        let write = || {
-            let mut file = File::create(&temporary)?;
-            file.write_all(contents.as_bytes())?;
-            // The data must be on the disk before the new name.
-            file.sync_all()?;
-            fs::rename(&temporary, path)?;
-            // The new name is a change of the directory.
-            File::open(directory)?.sync_all()
-        };
-        write().with_context(|| format!("failed to write {}", path.display()))
+        file::replace(path, &contents)
+            .with_context(|| format!("failed to write {}", path.display()))
     }
 }

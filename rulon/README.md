@@ -6,8 +6,8 @@ server, and controls lights with push buttons and from Home Assistant. Other
 channels work over MQTT like in the old bridge.
 
 Rulon replaces [kbus_mqtt_bridge](../kbus_mqtt_bridge/). Only one process can use
-K-Bus, so the two cannot run on a controller at the same time. Rulon turns all
-outputs off at startup.
+K-Bus, so the two cannot run on a controller at the same time. At startup Rulon
+turns off all outputs except [lights that were on](#lights-after-a-restart).
 
 ## Development environment
 
@@ -156,9 +156,25 @@ during startup.
 Set `enabled` to `false` to disable a light for some time, for example during
 work on Home Assistant. The light turns off and ignores its button and all
 requests, also after a restart. It keeps its configuration and channels, so the
-[legacy MQTT topics](#topics-of-the-old-bridge) do not control them. After it is enabled again, the
-light starts turned off. This does not replace cutting the power during work in
-the cabinet.
+[legacy MQTT topics](#topics-of-the-old-bridge) do not control them. After it is
+enabled again, the light starts turned off. This does not replace cutting the
+power during work in the cabinet.
+
+### Lights after a restart
+
+A light returns to its previous state after a restart, a failure or a power cut.
+Set `max_outage_minutes` to keep it off after a longer outage, for example when
+nobody waits for the light anymore. With 0 the light always starts turned off.
+
+Rulon saves the state of outputs in `state.toml` in the working directory. Set
+another path with `state` in the configuration. It writes the file when an output
+changes and when it stops. While a light with a limit is on, it also writes the
+file every 10 minutes, so after a power cut the outage may seem up to 10 minutes
+longer than it was.
+
+If the clock went back during the outage, its length is unknown and lights with
+a limit stay off. Without the file, or if it is damaged, all lights start turned
+off. Other outputs are off until the broker sends their retained messages.
 
 ### Logging
 
@@ -205,7 +221,9 @@ With `rulon` as the `id` of the controller, the light has these topics:
 - A new name does not create a new entity. Home Assistant uses the area only for
   a device that has none, so change it there as well.
 - A new ID creates a new entity. To keep the history, first change the entity ID
-  in Home Assistant to the new one, then the ID in Rulon.
+  in Home Assistant to the new one, then the ID in Rulon. Change the ID while
+  Rulon is connected to the broker. Otherwise the new light may appear before the
+  old one is removed, and its entity ID gets `_2` at the end.
 - A device deleted in Home Assistant returns when Home Assistant or Rulon
   connects to the broker again. Delete the light in Rulon instead.
 
@@ -225,6 +243,11 @@ an input of a light and ignores messages for its output, also retained ones. An
 input changed in the panel, API or MCP is published like a change of its switch.
 The broker skips messages over 10 KiB for Rulon, so they do not appear in the
 log.
+
+After a light is deleted or moved to another output, these topics control its
+previous output again. The output is turned off, but if the broker has an old
+retained message for it, the output may turn on at the next connection. Remove
+that message from the broker or send a new one.
 
 After connecting, Rulon publishes `true` for each active input, and retained
 messages set the outputs. When the connection is lost, Rulon turns off all
@@ -274,12 +297,15 @@ and `delete_light` change their configuration. `list_io_modules`,
 `list_io_inputs`, `get_io_input`, `set_io_input`, `list_io_outputs` and
 `get_io_output` give access to raw I/O.
 
-The configuration of a light has the same fields as the device file. `area` and
-`input` are optional:
+The configuration of a light has the same fields as the device file. `area`,
+`input` and `max_outage_minutes` are optional:
 
 ```json
-{"id": "office_main", "name": "Main", "area": "Office", "enabled": true, "output": 50, "input": 13}
+{"id": "office_main", "name": "Main", "area": "Office", "enabled": true, "output": 50, "input": 13, "max_outage_minutes": 60}
 ```
+
+A change replaces the whole configuration, so an optional field that is missing
+in the request loses its value.
 
 An invalid setting gives status 422 and the reason. `code` is `invalid`,
 `missing` for a channel that does not exist, or `taken`:
