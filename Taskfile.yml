@@ -40,6 +40,12 @@ tasks:
     cmds:
       - bash -ec 'source env-kbus.sh && cargo build --locked -p rulon --release'
 
+  rulon:deploy:
+    desc: Copy the ARM release of Rulon to the admin home directory without starting it
+    deps: [rulon:build:arm:release]
+    cmds:
+      - scp target/armv7-unknown-linux-gnueabihf/release/rulon rulon/scripts/S99_rulon admin@pfc200:~/
+
   deploy:
     desc: Stage the ARM release binary in the admin home directory without restarting the bridge
     deps: [build:arm:release]

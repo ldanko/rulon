@@ -1,0 +1,72 @@
+#!/bin/sh
+
+DIR=/opt/rulon
+LOG=/var/log/rulon.log
+PIDFILE=/var/run/rulon.pid
+
+# No color codes in the log
+export NO_COLOR=1
+
+run_in_loop() {
+    trap 'exit 0' TERM INT
+
+    while true;
+    do
+        # The previous log tells why Rulon ended.
+        if [ -f "$LOG" ]; then
+            mv "$LOG" "$LOG.1"
+        fi
+        ./rulon --config config.toml > "$LOG" 2>&1
+        sleep 3
+    done
+}
+
+do_start() {
+    if pidof rulon > /dev/null; then
+        echo "Rulon is already running" >&2
+        exit 1
+    fi
+    cd "$DIR" || exit 1
+
+    run_in_loop &
+    echo $! > "$PIDFILE"
+}
+
+do_stop() {
+    if [ -f "$PIDFILE" ]; then
+        kill "$(cat "$PIDFILE")" 2>/dev/null
+        rm -f "$PIDFILE"
+    fi
+    killall rulon 2>/dev/null
+
+    # Only one process can use K-Bus, so wait before anything else starts.
+    for _ in 1 2 3 4 5 6 7 8 9 10
+    do
+        pidof rulon > /dev/null || return
+        sleep 1
+    done
+    echo "Rulon is still running" >&2
+    exit 1
+}
+
+case "$1" in
+start)
+    do_start
+    ;;
+
+stop)
+    do_stop
+    ;;
+
+restart)
+    do_stop
+    do_start
+    ;;
+
+*)
+    echo "Usage: $0 {start|stop|restart}" >&2
+    exit 1
+    ;;
+esac
+
+exit 0

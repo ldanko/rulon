@@ -70,6 +70,7 @@ target selection for the duration of the command.
 | `task build:arm:release` | Hardware release build |
 | `task rulon:build:release` | Rulon host release build with the web panel |
 | `task rulon:build:arm:release` | Rulon hardware release build with the web panel |
+| `task rulon:deploy` | Build Rulon and copy it to the admin home directory of the controller without starting it |
 | `task test` | Host library and application tests with simulation |
 | `task fmt` | Format all packages with installed nightly rustfmt |
 | `task deploy` | Build and copy the ARM release to the admin home directory without restarting the bridge |

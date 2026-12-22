@@ -5,11 +5,9 @@ live state of all digital channels in a web panel, a JSON API and an MCP
 server, and controls lights with push buttons. Other channels work over MQTT
 like in the old bridge.
 
-Rulon will replace [kbus_mqtt_bridge](../kbus_mqtt_bridge/). Only one process
-can use K-Bus, so the two cannot run on a controller at the same time.
-
-**Do not run this version on a controller in use.** It has not been tested on
-one yet. It takes over K-Bus and turns all outputs off at startup.
+Rulon replaces [kbus_mqtt_bridge](../kbus_mqtt_bridge/). Only one process can use
+K-Bus, so the two cannot run on a controller at the same time. Rulon turns all
+outputs off at startup.
 
 ## Development environment
 
@@ -66,6 +64,58 @@ task rulon:build:arm:release  # PFC200 G2 FW32
 The binary contains the panel. The build fails if the panel has not been
 built, which the tasks do for you. See the
 [workspace instructions](../README.md) for the hardware toolchain.
+
+## Installing on the PFC200
+
+Rulon lives in `/opt/rulon` and runs as root. The script
+[S99_rulon](scripts/S99_rulon) starts it at boot and again 3 seconds after it
+ends.
+
+Prepare `config.toml` from the [example](config.toml) and copy it with the
+program. Nothing starts yet:
+
+```bash
+task rulon:deploy
+scp config.toml admin@pfc200:~/
+```
+
+On the controller, become root with `su` and put the files in place:
+
+```sh
+mkdir -p /opt/rulon
+cd /home/admin
+mv rulon S99_rulon config.toml /opt/rulon/
+cd /opt/rulon
+chown root:root . rulon S99_rulon config.toml
+chmod 700 . rulon S99_rulon
+chmod 600 config.toml
+```
+
+Then replace the bridge. All outputs turn off until Rulon has started and
+received the retained messages. The files of the bridge stay in
+`/opt/kbus_mqtt_bridge`.
+
+```sh
+/etc/rc.d/S99_kbus_mqtt_bridge stop
+rm /etc/rc.d/S99_kbus_mqtt_bridge
+ln -s /opt/rulon/S99_rulon /etc/rc.d/S99_rulon
+/etc/rc.d/S99_rulon start
+```
+
+To run the bridge again:
+
+```sh
+/etc/rc.d/S99_rulon stop
+rm /etc/rc.d/S99_rulon
+ln -s /opt/kbus_mqtt_bridge/S99_kbus_mqtt_bridge /etc/rc.d/S99_kbus_mqtt_bridge
+/etc/rc.d/S99_kbus_mqtt_bridge start
+```
+
+To update Rulon, run `task rulon:deploy`, put `rulon` and `S99_rulon` in place
+as above and run `/etc/rc.d/S99_rulon restart`.
+
+The log is in `/var/log/rulon.log`. The log of the previous run is in
+`/var/log/rulon.log.1`.
 
 ## Configuration
 

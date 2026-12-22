@@ -1,2 +1,4 @@
 target
 Session.vim
+# Configuration of the home controller, with a password
+/rulon/config.pfc200.toml
