@@ -1,5 +1,5 @@
 use axum::body::to_bytes;
-use kbus::bitvec::prelude::*;
+use kbus::{Module, bitvec::prelude::*};
 use rstest::rstest;
 use serde_json::{Value, from_str, json};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
@@ -44,6 +44,22 @@ fn access_depends_on_host_and_origin(
     assert_eq!(result, expected);
 }
 
+/// Creates a rail with a mixed module, a module without channels and a module
+/// with outputs.
+fn rail() -> Rail {
+    let module = |type_code, inputs, outputs| Module {
+        type_code,
+        inputs,
+        outputs,
+    };
+    Rail::from_modules([
+        module(0x1234, ProcessRegion::new(0, 3), ProcessRegion::new(0, 1)),
+        module(0, ProcessRegion::default(), ProcessRegion::default()),
+        module(0x8202, ProcessRegion::default(), ProcessRegion::new(1, 2)),
+    ])
+    .unwrap()
+}
+
 /// Creates the routes of an application with three inputs, three outputs and
 /// a light on output 2. Returns also the requests sent to the K-Bus loop.
 async fn application() -> (Router, UnboundedReceiver<Command>) {
@@ -65,7 +81,7 @@ async fn application() -> (Router, UnboundedReceiver<Command>) {
             devices: Arc::new(devices),
         })
         .unwrap();
-    let app = App::start("devices.toml".into(), command_tx, snapshots)
+    let app = App::start(rail(), "devices.toml".into(), command_tx, snapshots)
         .await
         .unwrap();
     (router(app, Vec::new()), commands)
@@ -105,6 +121,26 @@ async fn call_tool(router: &Router, name: &str, arguments: Value) -> Result<Stri
 }
 
 #[rstest]
+#[case::modules(
+    "io/modules",
+    "list_io_modules",
+    json!({}),
+    json!([
+        {
+            "position": 1,
+            "type_code": "0x1234",
+            "inputs": {"first": 0, "count": 3},
+            "outputs": {"first": 0, "count": 1}
+        },
+        {"position": 2, "type_code": "0x0000", "inputs": null, "outputs": null},
+        {
+            "position": 3,
+            "type_code": "0x8202",
+            "inputs": null,
+            "outputs": {"first": 1, "count": 2}
+        }
+    ])
+)]
 #[case::inputs("io/input", "list_io_inputs", json!({}), json!([0, 1, 0]))]
 #[case::input("io/input/1", "get_io_input", json!({"number": 1}), json!(1))]
 #[case::outputs("io/output", "list_io_outputs", json!({}), json!([0, 0, 1]))]

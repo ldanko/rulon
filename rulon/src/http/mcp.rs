@@ -21,7 +21,7 @@ use serde::Deserialize;
 use crate::{
     app::{App, AppError},
     config::LightConfig,
-    http::{Bit, Image, Lights},
+    http::{Bit, Image, IoModules, Lights},
 };
 
 /// Arguments of the MCP tools that read one input or output.
@@ -125,6 +125,15 @@ impl McpServer {
         Parameters(DeleteLight { id }): Parameters<DeleteLight>,
     ) -> Result<(), AppError> {
         self.app.delete_light(id).await
+    }
+
+    /// List the I/O modules in their order on the rail, with the channels of
+    /// each one. Use it to find the place of an input or output in the cabinet.
+    /// Channel numbers are the same as in the raw I/O tools and in the
+    /// configuration of devices.
+    #[tool(annotations(read_only_hint = true))]
+    async fn list_io_modules(&self) -> wrapper::Json<IoModules> {
+        wrapper::Json(IoModules::new(self.app.rail()))
     }
 
     /// Read the raw state of all digital inputs, 0 or 1 for every input

@@ -1,6 +1,23 @@
 /** State of a digital channel */
 export type Bit = 0 | 1;
 
+/** Channels of a module in one direction */
+export interface Channels {
+  /** Number of the first channel */
+  first: number;
+  count: number;
+}
+
+/** I/O module on the rail */
+export interface IoModule {
+  /** Place on the rail, counted from 1 */
+  position: number;
+  /** Code reported by the module, such as `0x8801` */
+  type_code: string;
+  inputs: Channels | null;
+  outputs: Channels | null;
+}
+
 export interface LightConfig {
   id: string;
   name: string;
@@ -26,6 +43,8 @@ export class InvalidSetting extends Error {
 }
 
 export interface Handlers {
+  /** Receives all modules in their order on the rail. */
+  onModules(modules: IoModule[]): void;
   /** Receives all inputs. The index is the channel number. */
   onInputs(inputs: Bit[]): void;
   /** Receives all outputs. The index is the channel number. */
@@ -88,7 +107,7 @@ const TIMEOUT_MS = 12_000;
 const RETRY_MS = 2_000;
 
 /**
- * Follows the state of channels and lights and reconnects until the returned
+ * Follows the state of modules, channels and lights and reconnects until the returned
  * function is called. A silent connection counts as lost, for example after
  * a power cut.
  */
@@ -98,6 +117,10 @@ export function followState(handlers: Handlers): () => void {
 
   function connect() {
     source = new EventSource("/api/v1/events");
+    source.addEventListener("modules", (event) => {
+      alive();
+      handlers.onModules(JSON.parse(event.data));
+    });
     source.addEventListener("input", (event) => {
       alive();
       handlers.onInputs(JSON.parse(event.data));

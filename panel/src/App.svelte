@@ -4,11 +4,15 @@
     setInput,
     setLight,
     type Bit,
+    type IoModule,
     type Light,
   } from "./api";
   import { t } from "./i18n";
   import LightForm from "./LightForm.svelte";
+  import Rail from "./Rail.svelte";
+  import State from "./State.svelte";
 
+  let modules = $state.raw<IoModule[]>();
   let inputs = $state.raw<Bit[]>();
   let outputs = $state.raw<Bit[]>();
   let lights = $state.raw<Light[]>([]);
@@ -37,6 +41,10 @@
 
   $effect(() =>
     followState({
+      onModules(latest) {
+        modules = latest;
+        connected = true;
+      },
       onInputs(latest) {
         inputs = latest;
         connected = true;
@@ -56,22 +64,6 @@
   );
 </script>
 
-{#snippet state(label: string | number, on: boolean)}
-  <span>{label}</span>
-  <span class="state">{on ? t("state.on") : t("state.off")}</span>
-{/snippet}
-
-{#snippet toggle(label: string | number, on: boolean, change: () => void)}
-  <button
-    class={["item", { on }]}
-    aria-pressed={on}
-    disabled={!connected}
-    onclick={change}
-  >
-    {@render state(label, on)}
-  </button>
-{/snippet}
-
 <header>
   <h1>{t("title")}</h1>
   <p role="status" class={{ lost: !connected }}>
@@ -88,16 +80,23 @@
   {/if}
 </header>
 
-{#if inputs && outputs}
+{#if modules && inputs && outputs}
   <main class={{ stale: !connected }}>
     {#each areas as area (area)}
       <h2>{area ?? t("light.noArea")}</h2>
       <ul class="lights">
         {#each lights.filter((light) => light.area === area) as light (light.id)}
           <li class="light">
-            {@render toggle(light.name, light.on, () =>
-              send(light.name, () => setLight(light.id, !light.on)),
-            )}
+            <button
+              class={["item", { on: light.on }]}
+              aria-pressed={light.on}
+              disabled={!connected}
+              onclick={() =>
+                send(light.name, () => setLight(light.id, !light.on))}
+            >
+              <span>{light.name}</span>
+              <State on={light.on} />
+            </button>
             <button
               class="item edit"
               aria-label={t("light.editNamed", { name: light.name })}
@@ -117,26 +116,17 @@
     >
       {t("light.add")}
     </button>
-    <h2>{t("io.inputs")}</h2>
-    <ul>
-      {#each inputs as value, number (number)}
-        <li>
-          {@render toggle(number, value === 1, () =>
-            send(t("io.input", { number }), () =>
-              setInput(number, value === 1 ? 0 : 1),
-            ),
-          )}
-        </li>
-      {/each}
-    </ul>
-    <h2>{t("io.outputs")}</h2>
-    <ul>
-      {#each outputs as value, number (number)}
-        <li class={["item", { on: value === 1 }]}>
-          {@render state(number, value === 1)}
-        </li>
-      {/each}
-    </ul>
+    <h2>{t("io.modules")}</h2>
+    <Rail
+      {modules}
+      {inputs}
+      {outputs}
+      {lights}
+      {connected}
+      ontoggle={(number, value) =>
+        send(t("io.input", { number }), () => setInput(number, value))}
+      onedit={(light) => (form = { light })}
+    />
   </main>
   {#if form}
     <LightForm
@@ -200,17 +190,13 @@
     opacity: 0.4;
   }
 
-  ul {
+  .lights {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
     gap: 0.375rem;
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-
-  .lights {
-    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
   }
 
   .light {
@@ -255,9 +241,5 @@
   .on {
     background: light-dark(#ffd54f, #ffca28);
     color: #000;
-  }
-
-  .on .state {
-    font-weight: bold;
   }
 </style>

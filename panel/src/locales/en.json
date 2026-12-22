@@ -12,8 +12,19 @@
   },
   "io": {
     "input": "input {{number}}",
-    "inputs": "Inputs",
-    "outputs": "Outputs"
+    "output": "output {{number}}",
+    "modules": "I/O modules",
+    "module": "Module {{position}}",
+    "digitalInput": "DI",
+    "digitalOutput": "DO",
+    "inputCount_one": "{{count}} input",
+    "inputCount_other": "{{count}} inputs",
+    "outputCount_one": "{{count}} output",
+    "outputCount_other": "{{count}} outputs",
+    "noChannels": "no digital channels",
+    "free": "free",
+    "chooseModule": "Choose a module to see its channels.",
+    "typeCode": "code {{code}}"
   },
   "light": {
     "add": "Add light",

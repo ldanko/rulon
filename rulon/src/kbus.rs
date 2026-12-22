@@ -70,22 +70,25 @@ pub enum Command {
     ReplaceDevices(Devices),
 }
 
+/// Creates a rail with 12 input and 12 output modules. In each direction the
+/// last module has 2 channels and the others have 8.
 #[cfg(not(kbus_hardware))]
 fn simulated_rail() -> Result<Rail, anyhow::Error> {
-    const CHANNELS: usize = 90;
+    const LAST: usize = 11;
+    let region = |index| ProcessRegion::new(8 * index, if index == LAST { 2 } else { 8 });
 
-    Ok(Rail::from_modules([
-        Module {
-            type_code: 0,
-            inputs: ProcessRegion::new(0, CHANNELS),
-            outputs: ProcessRegion::default(),
-        },
-        Module {
-            type_code: 0,
-            inputs: ProcessRegion::default(),
-            outputs: ProcessRegion::new(0, CHANNELS),
-        },
-    ])?)
+    let inputs = (0..=LAST).map(|index| Module {
+        type_code: if index == LAST { 0x8201 } else { 0x8801 },
+        inputs: region(index),
+        outputs: ProcessRegion::default(),
+    });
+    let outputs = (0..=LAST).map(|index| Module {
+        type_code: if index == LAST { 0x8202 } else { 0x8802 },
+        inputs: ProcessRegion::default(),
+        outputs: region(index),
+    });
+    let modules: Vec<Module> = inputs.chain(outputs).collect();
+    Ok(Rail::from_modules(modules)?)
 }
 
 /// Opens the bus and logs the detected modules.

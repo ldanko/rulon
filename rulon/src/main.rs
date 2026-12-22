@@ -61,10 +61,11 @@ async fn run() -> Result<(), anyhow::Error> {
 
     let bus = kbus::open_bus()?;
     let devices = Devices::new(Arc::new(DevicesConfig::load(&config.devices, bus.rail())?));
+    let rail = bus.rail().clone();
     let bus_done = kbus::spawn(bus, devices, command_rx, snapshot_tx, cancellation.clone())?;
 
     // `None` means that the bus loop has ended. `bus_done` below returns its error.
-    if let Some(app) = App::start(config.devices, command_tx, snapshots).await {
+    if let Some(app) = App::start(rail, config.devices, command_tx, snapshots).await {
         tokio::spawn(async move {
             // The bus loop keeps working without the server.
             if let Err(err) = http::serve(config.http, app).await {

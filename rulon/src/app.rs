@@ -5,7 +5,7 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use kbus::ProcessData;
+use kbus::{ProcessData, Rail};
 use thiserror::Error;
 use tokio::{
     runtime::Handle,
@@ -63,6 +63,8 @@ fn find_light(devices: &DevicesConfig, id: &str) -> Result<usize, AppError> {
 /// Access to the latest state and to the operations of the application.
 #[derive(Clone)]
 pub struct App {
+    /// Modules detected at startup
+    rail: Arc<Rail>,
     /// Latest state of channels and devices
     state: watch::Receiver<Arc<Snapshot>>,
     /// File with the devices. The path never changes. The lock protects the
@@ -77,6 +79,7 @@ impl App {
     ///
     /// Returns `None` if the K-Bus loop ends before the first cycle.
     pub async fn start(
+        rail: Rail,
         devices_file: PathBuf,
         commands: UnboundedSender<Command>,
         mut snapshots: UnboundedReceiver<Snapshot>,
@@ -89,6 +92,7 @@ impl App {
             }
         });
         Some(App {
+            rail: Arc::new(rail),
             state,
             devices_file: Arc::new(Mutex::new(devices_file)),
             commands,
@@ -99,6 +103,11 @@ impl App {
     /// skips intermediate changes.
     pub fn changes(&self) -> impl Stream<Item = ()> + use<> {
         WatchStream::new(self.state.clone()).map(|_| ())
+    }
+
+    /// Returns the modules on the rail.
+    pub fn rail(&self) -> &Rail {
+        &self.rail
     }
 
     /// Returns the state of all inputs.

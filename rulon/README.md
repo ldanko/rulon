@@ -27,8 +27,10 @@ If Nix reports disabled features, add
 
 ## Running on the host
 
-The host build simulates K-Bus. Click an input in the panel to change it. With
-the example [devices](devices.toml), input 13 is the push button of a light.
+The host build simulates K-Bus with 12 input and 12 output modules. Choose
+a module in the panel to see its channels and click an input to change it. With
+the example [devices](devices.toml), input 13 on module 2 is the push button of
+a light.
 Editing lights in the panel overwrites this example file.
 
 ```bash
@@ -118,6 +120,7 @@ The server has no login. Access to it is controlled by the network.
 | Address | Purpose |
 | --- | --- |
 | `/` | Web panel |
+| `GET /api/v1/io/modules` | Modules in their order on the rail, with the channels of each one |
 | `GET /api/v1/io/input` | State of all inputs, `[0,1,0,...]` |
 | `GET /api/v1/io/input/{number}` | State of an input, `0` or `1` |
 | `PUT /api/v1/io/input/{number}` | Changes an input, body `0` or `1` |
@@ -128,14 +131,14 @@ The server has no login. Access to it is controlled by the network.
 | `PUT /api/v1/lights/{id}` | Turns a light on or off, body `{"on": true}` |
 | `PUT /api/v1/lights/{id}/config` | Replaces the configuration of a light, which may change its `id` |
 | `DELETE /api/v1/lights/{id}` | Deletes a light |
-| `GET /api/v1/events` | Server-sent events `input`, `output` and `lights`, each with the full state after changes |
+| `GET /api/v1/events` | Server-sent events `modules`, `input`, `output` and `lights`, each with the full state after changes |
 | `/mcp` | MCP server (Streamable HTTP) |
 
 The MCP server has the same operations, except for the event stream.
 `list_lights` and `set_light` control the lights. `add_light`, `update_light`
-and `delete_light` change their configuration. `list_io_inputs`,
-`get_io_input`, `set_io_input`, `list_io_outputs` and `get_io_output` give
-access to raw I/O.
+and `delete_light` change their configuration. `list_io_modules`,
+`list_io_inputs`, `get_io_input`, `set_io_input`, `list_io_outputs` and
+`get_io_output` give access to raw I/O.
 
 The configuration of a light has the same fields as the device file. `area` and
 `input` are optional:

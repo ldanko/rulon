@@ -11,7 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use kbus::ProcessData;
+use kbus::{ProcessData, ProcessRegion, Rail};
 use rust_embed::Embed;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, Serializer};
@@ -57,6 +57,57 @@ struct Image(#[schemars(with = "[Bit]")] ProcessData);
 impl Serialize for Image {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.0.iter().by_vals().map(Bit))
+    }
+}
+
+/// Channels of a module in one direction.
+#[derive(Debug, PartialEq, Serialize, JsonSchema)]
+struct Channels {
+    /// Number of the first channel
+    first: usize,
+    /// Number of channels
+    count: usize,
+}
+
+impl Channels {
+    /// Returns `None` if the module has no channels in this direction.
+    fn new(region: ProcessRegion) -> Option<Channels> {
+        (region.size_bits > 0).then_some(Channels {
+            first: region.offset_bits,
+            count: region.size_bits,
+        })
+    }
+}
+
+/// I/O module on the rail.
+#[derive(Debug, PartialEq, Serialize, JsonSchema)]
+struct IoModule {
+    /// Place on the rail, counted from 1
+    position: usize,
+    /// Code reported by the module, such as `0x8801`. The code of a digital
+    /// module tells only the direction and the number of channels.
+    type_code: String,
+    inputs: Option<Channels>,
+    outputs: Option<Channels>,
+}
+
+/// All modules in their order on the rail.
+#[derive(Debug, PartialEq, Serialize, JsonSchema)]
+struct IoModules(Vec<IoModule>);
+
+impl IoModules {
+    fn new(rail: &Rail) -> IoModules {
+        let modules = rail.modules().iter().enumerate();
+        IoModules(
+            modules
+                .map(|(index, module)| IoModule {
+                    position: index + 1,
+                    type_code: format!("{:#06X}", module.type_code),
+                    inputs: Channels::new(module.inputs),
+                    outputs: Channels::new(module.outputs),
+                })
+                .collect(),
+        )
     }
 }
 

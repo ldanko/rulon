@@ -18,7 +18,7 @@ use tokio_stream::{Stream, StreamExt};
 use crate::{
     app::{App, AppError},
     config::LightConfig,
-    http::{Bit, Image, Lights},
+    http::{Bit, Image, IoModules, Lights},
 };
 
 /// How often an idle event stream sends `ping`. The panel uses it to detect
@@ -45,6 +45,10 @@ impl IntoResponse for AppError {
         };
         (status, self.to_string()).into_response()
     }
+}
+
+async fn modules(State(app): State<App>) -> Json<IoModules> {
+    Json(IoModules::new(app.rail()))
 }
 
 async fn inputs(State(app): State<App>) -> Json<Image> {
@@ -133,16 +137,17 @@ where
     })
 }
 
-/// Sends all inputs, outputs and lights after connecting. Later sends the whole
-/// group in which something has changed. A slow client skips intermediate
-/// states.
+/// Sends all modules, inputs, outputs and lights after connecting. Later sends
+/// the whole group in which something has changed. A slow client skips
+/// intermediate states.
 async fn events(State(app): State<App>) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
+    let modules = state_events(app.clone(), "modules", |app| IoModules::new(app.rail()));
     let inputs = state_events(app.clone(), "input", |app| Image(app.inputs()));
     let outputs = state_events(app.clone(), "output", |app| Image(app.outputs()));
     let lights = state_events(app, "lights", |app| Lights {
         lights: app.lights(),
     });
-    Sse::new(inputs.merge(outputs).merge(lights)).keep_alive(
+    Sse::new(modules.merge(inputs).merge(outputs).merge(lights)).keep_alive(
         KeepAlive::new()
             .interval(PING_INTERVAL)
             .event(Event::default().event("ping").data("")),
@@ -153,6 +158,7 @@ async fn events(State(app): State<App>) -> Sse<impl Stream<Item = Result<Event, 
 pub fn router() -> Router<App> {
     Router::new()
         .route("/api/v1/events", get(events))
+        .route("/api/v1/io/modules", get(modules))
         .route("/api/v1/io/input", get(inputs))
         .route("/api/v1/io/input/{number}", get(input).put(set_input))
         .route("/api/v1/io/output", get(outputs))

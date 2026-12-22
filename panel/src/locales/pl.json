@@ -12,8 +12,21 @@
   },
   "io": {
     "input": "wejście {{number}}",
-    "inputs": "Wejścia",
-    "outputs": "Wyjścia"
+    "output": "wyjście {{number}}",
+    "modules": "Moduły I/O",
+    "module": "Moduł {{position}}",
+    "digitalInput": "DI",
+    "digitalOutput": "DO",
+    "inputCount_one": "{{count}} wejście",
+    "inputCount_few": "{{count}} wejścia",
+    "inputCount_many": "{{count}} wejść",
+    "outputCount_one": "{{count}} wyjście",
+    "outputCount_few": "{{count}} wyjścia",
+    "outputCount_many": "{{count}} wyjść",
+    "noChannels": "brak kanałów cyfrowych",
+    "free": "wolne",
+    "chooseModule": "Wybierz moduł, aby zobaczyć jego kanały.",
+    "typeCode": "kod {{code}}"
   },
   "light": {
     "add": "Dodaj światło",

@@ -15,6 +15,7 @@ use crate::{
 async fn running_application(devices_file: PathBuf) -> Router {
     let bus = open_bus().unwrap();
     let devices = DevicesConfig::load(&devices_file, bus.rail()).unwrap();
+    let rail = bus.rail().clone();
     let (command_tx, commands) = unbounded_channel();
     let (snapshot_tx, snapshots) = unbounded_channel();
     spawn(
@@ -25,7 +26,7 @@ async fn running_application(devices_file: PathBuf) -> Router {
         CancellationToken::new(),
     )
     .unwrap();
-    let app = App::start(devices_file, command_tx, snapshots)
+    let app = App::start(rail, devices_file, command_tx, snapshots)
         .await
         .unwrap();
     router(app, Vec::new())
