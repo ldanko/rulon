@@ -38,7 +38,6 @@ fn mqtt_is_optional_and_hides_the_password() {
 
 #[rstest]
 #[case::misspelled_field("login = { username = 'rulon', pasword = '31415' }")]
-#[case::number("login = { username = 'rulon', password = 31415 }")]
 #[case::unclosed_text("login = { username = 'rulon', password = '31415 }")]
 fn configuration_error_hides_the_password(#[case] login: &str) {
     let result = Config::parse(&format!("{MQTT}{login}"));

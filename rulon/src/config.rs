@@ -13,7 +13,6 @@ use kbus::Rail;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use toml::Value;
 use tracing::info;
 
 #[cfg(test)]
@@ -104,24 +103,11 @@ pub struct Login {
 
 /// A password that does not appear in logs.
 #[derive(Deserialize)]
-#[serde(try_from = "Value")]
 pub struct Password(pub String);
 
 impl Debug for Password {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str("***")
-    }
-}
-
-impl TryFrom<Value> for Password {
-    type Error = &'static str;
-
-    /// The default error for a wrong type would contain the value.
-    fn try_from(value: Value) -> Result<Password, &'static str> {
-        match value {
-            Value::String(password) => Ok(Password(password)),
-            _ => Err("password must be a string"),
-        }
     }
 }
 

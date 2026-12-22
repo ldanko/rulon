@@ -7,6 +7,10 @@ PIDFILE=/var/run/rulon.pid
 # No color codes in the log
 export NO_COLOR=1
 
+# An error in the configuration may put the password into the log, so only root
+# may read it.
+umask 077
+
 run_in_loop() {
     trap 'exit 0' TERM INT
 
@@ -21,8 +25,29 @@ run_in_loop() {
     done
 }
 
+# Rulon does not run between a failure and the next attempt, but the loop does.
+# The PID file may be old and its number may belong to another program.
+loop_runs() {
+    [ -f "$PIDFILE" ] &&
+        grep -q S99_rulon "/proc/$(cat "$PIDFILE")/cmdline" 2>/dev/null
+}
+
+is_running() {
+    pidof rulon > /dev/null || loop_runs
+}
+
+# Waits up to 10 seconds.
+wait_for_end() {
+    for _ in 1 2 3 4 5 6 7 8 9 10
+    do
+        is_running || return 0
+        sleep 1
+    done
+    return 1
+}
+
 do_start() {
-    if pidof rulon > /dev/null; then
+    if is_running; then
         echo "Rulon is already running" >&2
         exit 1
     fi
@@ -33,20 +58,20 @@ do_start() {
 }
 
 do_stop() {
-    if [ -f "$PIDFILE" ]; then
-        kill "$(cat "$PIDFILE")" 2>/dev/null
-        rm -f "$PIDFILE"
+    if loop_runs; then
+        kill "$(cat "$PIDFILE")"
     fi
     killall rulon 2>/dev/null
 
     # Only one process can use K-Bus, so wait before anything else starts.
-    for _ in 1 2 3 4 5 6 7 8 9 10
-    do
-        pidof rulon > /dev/null || return
-        sleep 1
-    done
-    echo "Rulon is still running" >&2
-    exit 1
+    if ! wait_for_end; then
+        killall -9 rulon 2>/dev/null
+        if ! wait_for_end; then
+            echo "Rulon is still running" >&2
+            exit 1
+        fi
+    fi
+    rm -f "$PIDFILE"
 }
 
 case "$1" in

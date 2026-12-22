@@ -8,7 +8,13 @@
 use std::{convert::Infallible, time::Duration};
 
 use anyhow::{Context, bail};
-use rumqttc::{AsyncClient, Event, EventLoop, MqttOptions, Packet, QoS, SubscribeReasonCode};
+use rumqttc::v5::{
+    AsyncClient, Event, EventLoop, MqttOptions,
+    mqttbytes::{
+        QoS,
+        v5::{Packet, SubscribeReasonCode},
+    },
+};
 use tokio::{pin, select, time::sleep};
 use tokio_stream::StreamExt;
 use tracing::{debug, info, warn};
@@ -31,9 +37,15 @@ const RETRY_DELAY: Duration = Duration::from_secs(3);
 /// How many requests may wait for the connection
 const REQUEST_CAPACITY: usize = 10;
 
+/// The largest accepted packet in bytes. The broker does not send larger ones.
+/// In MQTT 3 it would send them, and the client would have to disconnect. A
+/// retained message would then break every new connection.
+const MAX_PACKET_SIZE: u32 = 10 * 1024;
+
 fn options(controller: ControllerConfig, config: MqttConfig) -> MqttOptions {
     let mut options = MqttOptions::new(controller.id, config.host, config.port);
     options.set_keep_alive(KEEP_ALIVE);
+    options.set_max_packet_size(Some(MAX_PACKET_SIZE));
     if let Some(login) = config.login {
         options.set_credentials(login.username, login.password.0);
     }
@@ -81,10 +93,14 @@ async fn receive_commands(
     loop {
         match event_loop.poll().await? {
             Event::Incoming(Packet::Publish(message)) => {
-                let topic = message.topic;
+                let Ok(topic) = str::from_utf8(&message.topic) else {
+                    let topic = message.topic.escape_ascii().to_string();
+                    warn!(topic, "Ignoring an MQTT message with a malformed topic");
+                    continue;
+                };
                 let payload = message.payload.escape_ascii().to_string();
                 debug!(topic, payload, retained = message.retain, "Received");
-                let Some((number, value)) = parse_command(legacy_prefix, &topic, &message.payload)
+                let Some((number, value)) = parse_command(legacy_prefix, topic, &message.payload)
                 else {
                     warn!(topic, payload, "Ignoring an invalid MQTT message");
                     continue;
@@ -93,10 +109,12 @@ async fn receive_commands(
                     warn!(topic, payload, error = %err, "Ignoring an MQTT message");
                 }
             }
-            Event::Incoming(Packet::SubAck(ack))
-                if ack.return_codes.contains(&SubscribeReasonCode::Failure) =>
-            {
-                bail!("the broker rejected the subscription");
+            Event::Incoming(Packet::SubAck(ack)) => {
+                for code in ack.return_codes {
+                    if !matches!(code, SubscribeReasonCode::Success(_)) {
+                        bail!("the broker rejected the subscription: {code:?}");
+                    }
+                }
             }
             _ => {}
         }

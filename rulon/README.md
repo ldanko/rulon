@@ -71,12 +71,18 @@ Rulon lives in `/opt/rulon` and runs as root. The script
 [S99_rulon](scripts/S99_rulon) starts it at boot and again 3 seconds after it
 ends.
 
-Prepare `config.toml` from the [example](config.toml) and copy it with the
-program. Nothing starts yet:
+Copy the [example](config.toml) to `config.pfc200.toml`, which Git ignores,
+because it will contain the password:
+
+```bash
+cp -n rulon/config.toml rulon/config.pfc200.toml
+```
+
+Edit the copy and send it with the program. Nothing starts yet:
 
 ```bash
 task rulon:deploy
-scp config.toml admin@pfc200:~/
+scp rulon/config.pfc200.toml admin@pfc200:config.toml
 ```
 
 On the controller, become root with `su` and put the files in place:
@@ -115,7 +121,7 @@ To update Rulon, run `task rulon:deploy`, put `rulon` and `S99_rulon` in place
 as above and run `/etc/rc.d/S99_rulon restart`.
 
 The log is in `/var/log/rulon.log`. The log of the previous run is in
-`/var/log/rulon.log.1`.
+`/var/log/rulon.log.1`. Only root can read them.
 
 ## Configuration
 
@@ -164,7 +170,8 @@ Rulon serves the topics of `kbus_mqtt_bridge`, so the existing automation keeps
 working. Add the `[mqtt]` section to the configuration to turn it on. See the
 [example](config.toml). It requires `id` in the `[controller]` section, the name
 of the controller at the broker. `legacy_prefix` is the beginning of the topics. The
-bridge built it from its device name and the MAC address of the controller.
+bridge built it from its device name and the MAC address of the controller. The
+broker must support MQTT 5, like Mosquitto since version 1.6.
 
 | Topic after the prefix | Purpose |
 | --- | --- |
@@ -174,6 +181,8 @@ bridge built it from its device name and the MAC address of the controller.
 These topics work only for channels that no light uses. Rulon does not publish
 an input of a light and ignores messages for its output, also retained ones. An
 input changed in the panel, API or MCP is published like a change of its switch.
+The broker skips messages over 10 KiB for Rulon, so they do not appear in the
+log.
 
 After connecting, Rulon publishes `true` for each active input, and retained
 messages set the outputs. When the connection is lost, Rulon turns off all

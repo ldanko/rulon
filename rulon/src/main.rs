@@ -1,9 +1,10 @@
 //! Home automation application for the WAGO PFC200
 
-use std::{env, path::PathBuf, process::ExitCode, sync::Arc};
+use std::{env, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
 
 use anyhow::{Context, bail};
 use tokio::{
+    runtime::Runtime,
     signal::unix::{self, SignalKind},
     sync::mpsc::unbounded_channel,
 };
@@ -23,6 +24,9 @@ mod devices;
 mod http;
 mod kbus;
 mod mqtt;
+
+/// How long to wait for unfinished work, such as saving devices, before exiting
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 
 fn load_config() -> Result<Config, anyhow::Error> {
     let mut args = env::args_os().skip(1);
@@ -51,8 +55,7 @@ fn cancel_on_signal(cancellation: CancellationToken) -> Result<(), anyhow::Error
     Ok(())
 }
 
-async fn run() -> Result<(), anyhow::Error> {
-    let config = load_config()?;
+async fn run(config: Config) -> Result<(), anyhow::Error> {
     info!(?config);
 
     let cancellation = CancellationToken::new();
@@ -87,12 +90,30 @@ async fn run() -> Result<(), anyhow::Error> {
         .context("K-Bus thread failed")
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
+    let config = match load_config() {
+        Ok(config) => config,
+        Err(err) => {
+            // The message may contain a password from a wrong place, so it must
+            // not get into the log, which may be sent to another machine.
+            eprintln!("{err:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     fmt().with_env_filter(filter).init();
 
-    match run().await {
+    let result = Runtime::new()
+        .context("failed to start the runtime")
+        .and_then(|runtime| {
+            let result = runtime.block_on(run(config));
+            // Looking up the name of the broker cannot be cancelled and may take
+            // much longer than this.
+            runtime.shutdown_timeout(SHUTDOWN_TIMEOUT);
+            result
+        });
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             error!(error = format!("{err:#}"));
