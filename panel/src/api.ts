@@ -36,6 +36,8 @@ export interface LightConfig {
   power_watts: number | null;
   /** Multiplier of the power, such as the number of bulbs. `null` means 1. */
   power_multiplier: number | null;
+  /** Text for the user, also with many lines */
+  note: string | null;
 }
 
 export interface Light extends LightConfig {

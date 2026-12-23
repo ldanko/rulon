@@ -160,6 +160,10 @@ requests, also after a restart. It keeps its configuration and channels, so the
 enabled again, the light starts turned off. This does not replace cutting the
 power during work in the cabinet.
 
+Write in `note` anything worth remembering about the light, such as the type of
+its bulbs or the number of its cable. The panel shows it when the light is
+edited. It is not sent to Home Assistant.
+
 ### Lights after a restart
 
 A light returns to its previous state after a restart, a failure or a power cut.
@@ -320,11 +324,11 @@ and `delete_light` change their configuration. `list_io_modules`,
 `get_io_output` give access to raw I/O.
 
 The configuration of a light has the same fields as the device file. `area`,
-`input`, `max_outage_minutes`, `power_watts` and `power_multiplier` are
+`input`, `max_outage_minutes`, `power_watts`, `power_multiplier` and `note` are
 optional:
 
 ```json
-{"id": "office_main", "name": "Main", "area": "Office", "enabled": true, "output": 50, "input": 13, "max_outage_minutes": 60, "power_watts": 12, "power_multiplier": 6}
+{"id": "office_main", "name": "Main", "area": "Office", "enabled": true, "output": 50, "input": 13, "max_outage_minutes": 60, "power_watts": 12, "power_multiplier": 6, "note": "GU10, 3000 K"}
 ```
 
 A change replaces the whole configuration, so an optional field that is missing

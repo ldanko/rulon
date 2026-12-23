@@ -19,3 +19,5 @@ power_watts = 12
 # Optional multiplier of the power, such as the number of equal bulbs or the
 # length of an LED strip
 power_multiplier = 6
+# Optional note, also with many lines
+note = "GU10, 3000 K"

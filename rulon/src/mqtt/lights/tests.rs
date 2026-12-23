@@ -16,6 +16,7 @@ fn light() -> LightState {
             max_outage_minutes: None,
             power_watts: None,
             power_multiplier: None,
+            note: None,
         },
         on: false,
     }

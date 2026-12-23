@@ -45,6 +45,7 @@ fn snapshot(inputs: [bool; 3], used_inputs: &[usize]) -> Snapshot {
         max_outage_minutes: None,
         power_watts: None,
         power_multiplier: None,
+        note: None,
     };
     Snapshot {
         inputs: inputs.iter().collect(),

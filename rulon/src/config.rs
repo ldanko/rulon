@@ -205,6 +205,8 @@ pub struct LightConfig {
     /// Multiplier of `power_watts`, for example the number of equal bulbs or the
     /// length of an LED strip. Without a value it is 1.
     pub power_multiplier: Option<f64>,
+    /// Note of the user, such as the type of the bulbs. It may have many lines.
+    pub note: Option<String>,
 }
 
 /// A setting that breaks a rule.
@@ -237,6 +239,8 @@ pub enum Field {
     PowerWatts,
     /// Multiplier of the power
     PowerMultiplier,
+    /// Note of the user
+    Note,
 }
 
 /// Kind of a problem with a setting.
@@ -285,6 +289,7 @@ impl LightConfig {
             max_outage_minutes: _,
             power_watts,
             power_multiplier,
+            note,
         } = self;
         let invalid = |field, code, problem: String| {
             Err(InvalidSetting {
@@ -359,6 +364,9 @@ impl LightConfig {
                 Code::Invalid,
                 "multiplier of the power requires the power".to_owned(),
             );
+        }
+        if note.as_ref().is_some_and(|note| note.trim().is_empty()) {
+            return invalid(Field::Note, Code::Invalid, "note is empty".to_owned());
         }
         Ok(())
     }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import {
     addLight,
     deleteLight,
@@ -33,12 +34,14 @@
   let maxOutage = $state(edited?.max_outage_minutes ?? null);
   let power = $state(edited?.power_watts ?? null);
   let multiplier = $state(edited?.power_multiplier ?? null);
+  let note = $state(edited?.note ?? "");
   // Undefined until the user changes the suggested identifier
   let typedId = $state(edited?.id);
 
   let saving = $state(false);
   let invalid = $state<InvalidSetting>();
   let failure = $state<string>();
+  let form: HTMLFormElement;
 
   const id = $derived(typedId ?? suggestId(area, name));
   const areas = $derived(
@@ -82,6 +85,21 @@
       : [light, `sensor.light_${id}_power`];
   }
 
+  /** Expands the part of the form with a field that the browser rejects. */
+  function reveal({ target }: Event) {
+    const part = (target as Element).closest("details");
+    if (part) part.open = true;
+  }
+
+  /** Moves to the field rejected by the server, which may be out of sight. */
+  async function showProblem() {
+    await tick();
+    const field = form.querySelector<HTMLElement>("[aria-invalid]");
+    const part = field?.closest("details");
+    if (part) part.open = true;
+    field?.focus();
+  }
+
   function owners(channel: "input" | "output", number: number): string {
     return lights
       .filter((other) => other[channel] === number && other.id !== edited?.id)
@@ -100,6 +118,7 @@
       console.error(error);
       if (error instanceof InvalidSetting) {
         invalid = error;
+        await showProblem();
       } else {
         failure = t("form.failed");
       }
@@ -122,6 +141,7 @@
       max_outage_minutes: maxOutage ?? null,
       power_watts: power ?? null,
       power_multiplier: multiplier ?? null,
+      note: note.trim() || null,
     };
     if (!edited) {
       run(() => addLight(config));
@@ -162,7 +182,7 @@
   {onclose}
   aria-labelledby="light-form-title"
 >
-  <form onsubmit={save}>
+  <form bind:this={form} onsubmit={save} oninvalidcapture={reveal}>
     <h2 id="light-form-title">
       {edited ? t("form.editLight") : t("form.newLight")}
     </h2>
@@ -226,58 +246,6 @@
     </div>
     <div>
       <label>
-        {t("form.maxOutage")}
-        <input
-          type="number"
-          min="0"
-          step="1"
-          bind:value={maxOutage}
-          aria-describedby="light-max-outage-hint"
-        />
-      </label>
-      <p id="light-max-outage-hint">{t("form.maxOutageHint")}</p>
-    </div>
-    <div>
-      <div class="power">
-        <label>
-          {t("form.power")}
-          <input
-            type="number"
-            min="0"
-            step="any"
-            bind:value={power}
-            required={multiplier != null}
-            aria-describedby="light-power-hint"
-            {...status("power_watts")}
-          />
-        </label>
-        <label>
-          {t("form.multiplier")}
-          <input
-            type="number"
-            min="0"
-            step="any"
-            bind:value={multiplier}
-            aria-describedby="light-power-hint"
-            {...status("power_multiplier")}
-          />
-        </label>
-      </div>
-      {@render problem("power_watts")}
-      {@render problem("power_multiplier")}
-      {#if power != null && multiplier != null}
-        <output>
-          {t("form.totalPower", {
-            power,
-            multiplier,
-            total: power * multiplier,
-          })}
-        </output>
-      {/if}
-      <p id="light-power-hint">{t("form.powerHint")}</p>
-    </div>
-    <div>
-      <label>
         {t("form.id")}
         <input
           bind:value={() => id, (value) => (typedId = value)}
@@ -311,11 +279,73 @@
       <p id="light-enabled-hint">{t("form.enabledHint")}</p>
     </div>
 
-    {#if failure}
-      <p class="problem" role="alert">{failure}</p>
-    {/if}
+    <details>
+      <summary>{t("form.more")}</summary>
+      <div>
+        <label>
+          {t("form.maxOutage")}
+          <input
+            type="number"
+            min="0"
+            step="1"
+            bind:value={maxOutage}
+            aria-describedby="light-max-outage-hint"
+          />
+        </label>
+        <p id="light-max-outage-hint">{t("form.maxOutageHint")}</p>
+      </div>
+      <div>
+        <div class="power">
+          <label>
+            {t("form.power")}
+            <input
+              type="number"
+              min="0"
+              step="any"
+              bind:value={power}
+              required={multiplier != null}
+              aria-describedby="light-power-hint"
+              {...status("power_watts")}
+            />
+          </label>
+          <label>
+            {t("form.multiplier")}
+            <input
+              type="number"
+              min="0"
+              step="any"
+              bind:value={multiplier}
+              aria-describedby="light-power-hint"
+              {...status("power_multiplier")}
+            />
+          </label>
+        </div>
+        {@render problem("power_watts")}
+        {@render problem("power_multiplier")}
+        {#if power != null && multiplier != null}
+          <output>
+            {t("form.totalPower", {
+              power,
+              multiplier,
+              total: power * multiplier,
+            })}
+          </output>
+        {/if}
+        <p id="light-power-hint">{t("form.powerHint")}</p>
+      </div>
+      <div>
+        <label>
+          {t("form.note")}
+          <textarea bind:value={note} rows="3" {...status("note")}></textarea>
+        </label>
+        {@render problem("note")}
+      </div>
+    </details>
 
     <div class="actions">
+      {#if failure}
+        <p class="problem" role="alert">{failure}</p>
+      {/if}
       <button type="submit" disabled={saving}>{t("form.save")}</button>
       <button type="button" disabled={saving} onclick={onclose}>
         {t("form.cancel")}
@@ -338,6 +368,11 @@
   dialog {
     box-sizing: border-box;
     width: min(28rem, calc(100vw - 2rem));
+    padding: 1rem 1rem 0;
+    /* Keeps the edited field above the buttons. */
+    scroll-padding-block: 1rem 5rem;
+    /* Keeps the page below still at the end of the form. */
+    overscroll-behavior: contain;
     border: 0;
     border-radius: 0.5rem;
   }
@@ -349,6 +384,15 @@
   form {
     display: grid;
     gap: 0.875rem;
+  }
+
+  details > div {
+    margin-top: 0.875rem;
+  }
+
+  summary {
+    padding-block: 0.5rem;
+    cursor: pointer;
   }
 
   h2,
@@ -380,6 +424,7 @@
 
   input,
   select,
+  textarea,
   button {
     box-sizing: border-box;
     min-width: 0;
@@ -393,9 +438,24 @@
     color: light-dark(#b00020, #ff8a80);
   }
 
+  textarea {
+    resize: vertical;
+  }
+
+  /* The buttons stay in sight while the fields scroll. */
   .actions {
+    position: sticky;
+    bottom: 0;
     display: flex;
+    flex-wrap: wrap;
     gap: 0.5rem;
+    padding-block: 0.75rem;
+    border-top: 1px solid light-dark(#ccc, #555);
+    background: Canvas;
+  }
+
+  .actions .problem {
+    flex-basis: 100%;
   }
 
   .remove {

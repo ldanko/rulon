@@ -147,6 +147,7 @@ fn saved_devices_replace_the_file() {
         max_outage_minutes: None,
         power_watts: None,
         power_multiplier: None,
+        note: Some("Żarówki \"GU10\"\n\n\tprzewód '''7''' \"\"\" C:\\x".to_owned()),
     });
 
     devices.save(&path).unwrap();

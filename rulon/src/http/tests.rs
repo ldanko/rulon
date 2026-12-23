@@ -74,6 +74,7 @@ async fn application() -> (Router, UnboundedReceiver<Command>) {
             max_outage_minutes: None,
             power_watts: None,
             power_multiplier: None,
+            note: None,
         }],
     };
     let (command_tx, commands) = unbounded_channel();
@@ -154,7 +155,7 @@ async fn call_tool(router: &Router, name: &str, arguments: Value) -> Result<Stri
     "list_lights",
     json!({}),
     json!({"lights": [
-        {"id": "desk", "name": "Desk", "area": null, "enabled": true, "output": 2, "input": null, "max_outage_minutes": null, "power_watts": null, "power_multiplier": null, "on": true}
+        {"id": "desk", "name": "Desk", "area": null, "enabled": true, "output": 2, "input": null, "max_outage_minutes": null, "power_watts": null, "power_multiplier": null, "note": null, "on": true}
     ]})
 )]
 #[tokio::test]
