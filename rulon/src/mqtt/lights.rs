@@ -1,6 +1,6 @@
 //! Messages about lights
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{
     OFFLINE, ONLINE,
@@ -30,7 +30,10 @@ pub fn parse_state(payload: &[u8]) -> Option<bool> {
 }
 
 /// Returns the topic and the payload of each retained message about a light.
-pub fn messages(topics: &Topics, light: &LightState) -> [(String, String); 3] {
+pub fn messages(
+    topics: &Topics,
+    light: &LightState,
+) -> impl Iterator<Item = (String, String)> + use<> {
     let light_topics = topics.device(CLASS, &light.config.id);
     let discovery = discovery(&topics.status(), &light_topics, light);
     let availability = if light.config.enabled {
@@ -39,11 +42,17 @@ pub fn messages(topics: &Topics, light: &LightState) -> [(String, String); 3] {
         OFFLINE
     };
     let state = if light.on { ON } else { OFF };
+    let power = light.config.total_power().map(|power| {
+        let power = if light.on { power } else { 0.0 };
+        (light_topics.power, power.to_string())
+    });
     [
         (light_topics.discovery, discovery),
         (light_topics.availability, availability.to_owned()),
         (light_topics.state, state.to_owned()),
     ]
+    .into_iter()
+    .chain(power)
 }
 
 /// Describes a light to Home Assistant, which creates a device from it.
@@ -69,6 +78,7 @@ fn discovery(status_topic: &str, topics: &DeviceTopics, light: &LightState) -> S
                 "payload_on": ON,
                 "payload_off": OFF,
             },
+            "power": power_sensor(topics, light),
         },
         "availability": [
             { "topic": status_topic },
@@ -81,4 +91,24 @@ fn discovery(status_topic: &str, topics: &DeviceTopics, light: &LightState) -> S
         discovery["device"]["suggested_area"] = json!(area);
     }
     discovery.to_string()
+}
+
+/// Describes the power of a light to Home Assistant.
+///
+/// Only the platform means that there is no such sensor. Home Assistant then
+/// removes the previous one, which it would keep if the description was missing.
+fn power_sensor(topics: &DeviceTopics, light: &LightState) -> Value {
+    if light.config.power_watts.is_none() {
+        return json!({ "platform": "sensor" });
+    }
+    // Without a name Home Assistant uses the device class in its own language.
+    json!({
+        "platform": "sensor",
+        "unique_id": format!("{}_power", topics.unique_id),
+        "default_entity_id": format!("sensor.{CLASS}_{}_power", light.config.id),
+        "device_class": "power",
+        "state_class": "measurement",
+        "unit_of_measurement": "W",
+        "state_topic": topics.power,
+    })
 }

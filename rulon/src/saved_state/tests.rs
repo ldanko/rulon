@@ -23,6 +23,8 @@ fn light(output: usize, max_outage_minutes: Option<u32>) -> LightConfig {
         output,
         input: None,
         max_outage_minutes,
+        power_watts: None,
+        power_multiplier: None,
     }
 }
 

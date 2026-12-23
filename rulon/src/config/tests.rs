@@ -107,6 +107,30 @@ fn second_light_is_checked(
     assert_eq!(error, expected_error);
 }
 
+#[rstest]
+#[case::integer("power_watts = 60", Ok(Some(60.0)))]
+#[case::fraction("power_watts = 41.4", Ok(Some(41.4)))]
+#[case::bulbs("power_watts = 12\npower_multiplier = 6", Ok(Some(72.0)))]
+#[case::inexact_product("power_watts = 4.8\npower_multiplier = 3", Ok(Some(14.4)))]
+#[case::no_power("", Ok(None))]
+#[case::zero("power_watts = 0", Err(Field::PowerWatts))]
+#[case::negative("power_watts = -5", Err(Field::PowerWatts))]
+#[case::infinite("power_watts = inf", Err(Field::PowerWatts))]
+#[case::not_a_number("power_watts = nan", Err(Field::PowerWatts))]
+#[case::zero_multiplier("power_watts = 12\npower_multiplier = 0", Err(Field::PowerMultiplier))]
+#[case::multiplier_without_power("power_multiplier = 6", Err(Field::PowerWatts))]
+fn power_is_multiplied_and_checked(
+    #[case] settings: &str,
+    #[case] expected: Result<Option<f64>, Field>,
+) {
+    let result = DevicesConfig::parse(&format!("{DESK}{settings}"), &rail());
+
+    let power = result
+        .map(|devices| devices.lights[0].total_power())
+        .map_err(|err| err.downcast::<InvalidSetting>().unwrap().field);
+    assert_eq!(power, expected);
+}
+
 #[test]
 fn saved_devices_replace_the_file() {
     let directory = tempdir().unwrap();
@@ -121,6 +145,8 @@ fn saved_devices_replace_the_file() {
         output: 0,
         input: None,
         max_outage_minutes: None,
+        power_watts: None,
+        power_multiplier: None,
     });
 
     devices.save(&path).unwrap();

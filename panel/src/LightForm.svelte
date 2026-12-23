@@ -8,6 +8,7 @@
     type LightConfig,
   } from "./api";
   import { t } from "./i18n";
+  import IdChangeReminder from "./IdChangeReminder.svelte";
 
   interface Props {
     /** The light to edit. Without it the form adds a new light. */
@@ -30,6 +31,8 @@
   let output = $state(edited?.output);
   let input = $state(edited?.input ?? null);
   let maxOutage = $state(edited?.max_outage_minutes ?? null);
+  let power = $state(edited?.power_watts ?? null);
+  let multiplier = $state(edited?.power_multiplier ?? null);
   // Undefined until the user changes the suggested identifier
   let typedId = $state(edited?.id);
 
@@ -71,6 +74,14 @@
       : {};
   }
 
+  /** Default IDs of the entities that the light has in Home Assistant */
+  function entities(id: string): string[] {
+    const light = `light.${id}`;
+    return edited?.power_watts == null
+      ? [light]
+      : [light, `sensor.light_${id}_power`];
+  }
+
   function owners(channel: "input" | "output", number: number): string {
     return lights
       .filter((other) => other[channel] === number && other.id !== edited?.id)
@@ -107,14 +118,16 @@
       enabled,
       output,
       input,
-      // An empty field may also be undefined.
+      // Empty fields may also be undefined.
       max_outage_minutes: maxOutage ?? null,
+      power_watts: power ?? null,
+      power_multiplier: multiplier ?? null,
     };
     if (!edited) {
       run(() => addLight(config));
     } else if (
       edited.id === id ||
-      confirm(t("form.confirmId", { from: edited.id, to: id }))
+      confirm(t("idChange.confirm", { from: edited.id, to: id }))
     ) {
       run(() => updateLight(edited.id, config));
     }
@@ -225,6 +238,45 @@
       <p id="light-max-outage-hint">{t("form.maxOutageHint")}</p>
     </div>
     <div>
+      <div class="power">
+        <label>
+          {t("form.power")}
+          <input
+            type="number"
+            min="0"
+            step="any"
+            bind:value={power}
+            required={multiplier != null}
+            aria-describedby="light-power-hint"
+            {...status("power_watts")}
+          />
+        </label>
+        <label>
+          {t("form.multiplier")}
+          <input
+            type="number"
+            min="0"
+            step="any"
+            bind:value={multiplier}
+            aria-describedby="light-power-hint"
+            {...status("power_multiplier")}
+          />
+        </label>
+      </div>
+      {@render problem("power_watts")}
+      {@render problem("power_multiplier")}
+      {#if power != null && multiplier != null}
+        <output>
+          {t("form.totalPower", {
+            power,
+            multiplier,
+            total: power * multiplier,
+          })}
+        </output>
+      {/if}
+      <p id="light-power-hint">{t("form.powerHint")}</p>
+    </div>
+    <div>
       <label>
         {t("form.id")}
         <input
@@ -233,10 +285,19 @@
           autocomplete="off"
           autocapitalize="none"
           spellcheck="false"
+          aria-describedby="light-id-reminder"
           {...status("id")}
         />
       </label>
       {@render problem("id")}
+      {#if edited}
+        <IdChangeReminder
+          id="light-id-reminder"
+          from={edited.id}
+          to={id}
+          {entities}
+        />
+      {/if}
     </div>
     <div>
       <label class="check">
@@ -302,6 +363,13 @@
   label {
     display: grid;
     gap: 0.25rem;
+  }
+
+  .power {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem;
+    align-items: end;
   }
 
   .check {

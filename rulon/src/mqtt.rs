@@ -143,7 +143,12 @@ async fn publish_devices(
             change = changes.next() => change.context("the application has stopped")?,
             Some(news) = news.recv() => match news {
                 News::Found(device) => {
-                    known.extend([device.discovery, device.availability, device.state]);
+                    known.extend([
+                        device.discovery,
+                        device.availability,
+                        device.state,
+                        device.power,
+                    ]);
                 }
                 // It may have missed the removal of a device.
                 News::HomeAssistantConnected => publisher.repeat(),

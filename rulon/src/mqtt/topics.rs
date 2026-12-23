@@ -29,6 +29,8 @@ pub struct DeviceTopics {
     pub availability: String,
     pub state: String,
     pub command: String,
+    /// Power in watts
+    pub power: String,
 }
 
 impl Topics {
@@ -55,6 +57,7 @@ impl Topics {
             availability: topic("availability"),
             state: topic("state"),
             command: topic("set"),
+            power: topic("power"),
         }
     }
 

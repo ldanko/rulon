@@ -32,6 +32,10 @@ export interface LightConfig {
    * state. It always returns with `null` and never with 0.
    */
   max_outage_minutes: number | null;
+  /** Power that the light takes when it is on, without the multiplier */
+  power_watts: number | null;
+  /** Multiplier of the power, such as the number of bulbs. `null` means 1. */
+  power_multiplier: number | null;
 }
 
 export interface Light extends LightConfig {

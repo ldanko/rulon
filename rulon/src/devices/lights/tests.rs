@@ -11,6 +11,8 @@ fn light(output: usize, input: Option<usize>) -> LightConfig {
         output,
         input,
         max_outage_minutes: None,
+        power_watts: None,
+        power_multiplier: None,
     }
 }
 

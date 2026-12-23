@@ -13,6 +13,8 @@ fn devices(lights: &[(&str, usize, usize)]) -> Devices {
             output,
             input: Some(input),
             max_outage_minutes: None,
+            power_watts: None,
+            power_multiplier: None,
         })
         .collect();
     Devices::new(Arc::new(DevicesConfig { lights }))

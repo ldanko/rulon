@@ -76,6 +76,8 @@ fn light(id: &str, output: usize, input: Option<usize>) -> LightConfig {
         output,
         input,
         max_outage_minutes: None,
+        power_watts: None,
+        power_multiplier: None,
     }
 }
 
@@ -180,6 +182,8 @@ async fn button_and_commands_apply_in_order(#[case] commands: &[Command], #[case
             output: 50,
             input: Some(13),
             max_outage_minutes: None,
+            power_watts: None,
+            power_multiplier: None,
         }],
     };
     let (command_tx, command_rx) = unbounded_channel();

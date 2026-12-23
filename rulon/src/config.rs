@@ -199,6 +199,12 @@ pub struct LightConfig {
     /// stays off. Without a value it always returns, with 0 never. After a power
     /// cut the outage may seem up to 10 minutes longer than it was.
     pub max_outage_minutes: Option<u32>,
+    /// Power in watts that the light takes when it is on, or a part of it, see
+    /// `power_multiplier`. With it Home Assistant shows the power of the light.
+    pub power_watts: Option<f64>,
+    /// Multiplier of `power_watts`, for example the number of equal bulbs or the
+    /// length of an LED strip. Without a value it is 1.
+    pub power_multiplier: Option<f64>,
 }
 
 /// A setting that breaks a rule.
@@ -227,6 +233,10 @@ pub enum Field {
     Output,
     /// Input number
     Input,
+    /// Power in watts
+    PowerWatts,
+    /// Multiplier of the power
+    PowerMultiplier,
 }
 
 /// Kind of a problem with a setting.
@@ -273,6 +283,8 @@ impl LightConfig {
             output,
             input,
             max_outage_minutes: _,
+            power_watts,
+            power_multiplier,
         } = self;
         let invalid = |field, code, problem: String| {
             Err(InvalidSetting {
@@ -325,7 +337,37 @@ impl LightConfig {
                 format!("input {input} does not exist"),
             );
         }
+        // TOML has also infinity and NaN.
+        let is_positive = |number: f64| number.is_finite() && number > 0.0;
+        if !power_watts.is_none_or(is_positive) {
+            return invalid(
+                Field::PowerWatts,
+                Code::Invalid,
+                "power is not a positive number".to_owned(),
+            );
+        }
+        if !power_multiplier.is_none_or(is_positive) {
+            return invalid(
+                Field::PowerMultiplier,
+                Code::Invalid,
+                "multiplier of the power is not a positive number".to_owned(),
+            );
+        }
+        if power_multiplier.is_some() && power_watts.is_none() {
+            return invalid(
+                Field::PowerWatts,
+                Code::Invalid,
+                "multiplier of the power requires the power".to_owned(),
+            );
+        }
         Ok(())
+    }
+
+    /// Returns the power in watts of the whole light when it is on.
+    pub fn total_power(&self) -> Option<f64> {
+        let total = self.power_watts? * self.power_multiplier.unwrap_or(1.0);
+        // Hides errors of binary fractions, such as 14.399999999999999.
+        Some((total * 100.0).round() / 100.0)
     }
 }
 

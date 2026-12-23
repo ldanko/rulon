@@ -47,15 +47,23 @@
     "none": "Brak",
     "maxOutage": "Najdłuższa przerwa w minutach (opcjonalna)",
     "maxOutageHint": "Po restarcie lub zaniku prądu światło wraca do poprzedniego stanu, chyba że przerwa była dłuższa. Puste pole: zawsze, 0: nigdy. Po zaniku prądu przerwa może wyjść do 10 minut za długa.",
+    "power": "Moc w watach (opcjonalna)",
+    "multiplier": "Mnożnik (opcjonalny)",
+    "totalPower": "{{power, number(maximumFractionDigits: 2)}} W × {{multiplier, number(maximumFractionDigits: 2)}} = {{total, number(maximumFractionDigits: 2)}} W",
+    "powerHint": "Po podaniu mocy Home Assistant pokazuje pobór światła i może liczyć jego energię. Mnożnik to na przykład liczba jednakowych żarówek albo długość taśmy LED w metrach.",
     "id": "ID",
     "enabled": "Aktywne",
     "enabledHint": "Nieaktywne światło gaśnie i na nic nie reaguje, ale zachowuje swoje wejście i wyjście.",
     "save": "Zapisz",
     "cancel": "Anuluj",
     "delete": "Usuń",
-    "confirmId": "Zmienić ID z „{{from}}” na „{{to}}”?",
     "confirmDelete": "Usunąć światło „{{name}}”? Jego wyjście zgaśnie.",
     "failed": "Nie udało się zapisać zmian."
+  },
+  "idChange": {
+    "renameFirst": "Aby zachować historię w Home Assistant, przed zapisaniem zmień tam ID encji:",
+    "stayConnected": "Rulon musi być w tym czasie połączony z brokerem. Jeśli encja ma w Home Assistant inne, własne ID, zmień właśnie je.",
+    "confirm": "Zmienić ID z „{{from}}” na „{{to}}”? Historia w Home Assistant zostanie tylko wtedy, gdy ID encji są już tam zmienione."
   },
   "problem": {
     "id": {
@@ -71,6 +79,12 @@
     },
     "input": {
       "missing": "Nie ma takiego wejścia."
+    },
+    "power_watts": {
+      "invalid": "Podaj liczbę większą od 0."
+    },
+    "power_multiplier": {
+      "invalid": "Podaj liczbę większą od 0."
     }
   }
 }

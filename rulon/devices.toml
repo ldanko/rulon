@@ -14,3 +14,8 @@ input = 13
 # Optional longest outage in minutes. After a longer one the light stays off.
 # Without it the light always returns to its previous state, with 0 never.
 max_outage_minutes = 60
+# Optional power in watts when the light is on, for Home Assistant
+power_watts = 12
+# Optional multiplier of the power, such as the number of equal bulbs or the
+# length of an LED strip
+power_multiplier = 6

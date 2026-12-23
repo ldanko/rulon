@@ -213,6 +213,7 @@ With `rulon` as the `id` of the controller, the light has these topics:
 | `rulon/light/office_main/state` | `ON` or `OFF` | yes |
 | `rulon/light/office_main/availability` | `online`, or `offline` if the light is disabled | yes |
 | `rulon/light/office_main/set` | Command `ON` or `OFF` | ignored |
+| `rulon/light/office_main/power` | Power in watts, only if it is configured | yes |
 | `homeassistant/device/rulon_light_office_main/config` | Description for Home Assistant | yes |
 
 - A disabled light is unavailable. A deleted one disappears, also if it was
@@ -220,12 +221,33 @@ With `rulon` as the `id` of the controller, the light has these topics:
   time, the light stays there without a state. Delete it by hand.
 - A new name does not create a new entity. Home Assistant uses the area only for
   a device that has none, so change it there as well.
-- A new ID creates a new entity. To keep the history, first change the entity ID
-  in Home Assistant to the new one, then the ID in Rulon. Change the ID while
+- A new ID creates new entities. To keep the history, first change the entity IDs
+  in Home Assistant to the new ones, then the ID in Rulon. Change the ID while
   Rulon is connected to the broker. Otherwise the new light may appear before the
   old one is removed, and its entity ID gets `_2` at the end.
 - A device deleted in Home Assistant returns when Home Assistant or Rulon
   connects to the broker again. Delete the light in Rulon instead.
+
+#### Power and energy
+
+Set `power_watts` to the power that the light takes when it is on. For several
+equal bulbs set the power of one and their number in `power_multiplier`. It may
+have a fraction, for example for an LED strip with the power given per meter.
+
+The device in Home Assistant then also has the sensor
+`sensor.light_office_main_power`. It shows the total power while the light is on
+and 0 while it is off. Rulon does not measure anything.
+
+Home Assistant calculates the energy. In **Settings > Dashboards > Energy** add
+an individual device and choose only its power sensor. Home Assistant 2026.11 and
+later then offers to create the energy sensor. In an older version create the
+**Integral** helper with the prefix `k`, the time unit hours, the method *left*
+and the maximum sub-interval of 5 minutes, and choose it as the energy sensor.
+
+The total is in Home Assistant, so a restart of Rulon does not reset it. Energy
+is not counted while Home Assistant or the connection does not work. If the
+connection ends while the light is on, the energy of up to 5 minutes before that
+is lost too.
 
 ### Topics of the old bridge
 
@@ -298,10 +320,11 @@ and `delete_light` change their configuration. `list_io_modules`,
 `get_io_output` give access to raw I/O.
 
 The configuration of a light has the same fields as the device file. `area`,
-`input` and `max_outage_minutes` are optional:
+`input`, `max_outage_minutes`, `power_watts` and `power_multiplier` are
+optional:
 
 ```json
-{"id": "office_main", "name": "Main", "area": "Office", "enabled": true, "output": 50, "input": 13, "max_outage_minutes": 60}
+{"id": "office_main", "name": "Main", "area": "Office", "enabled": true, "output": 50, "input": 13, "max_outage_minutes": 60, "power_watts": 12, "power_multiplier": 6}
 ```
 
 A change replaces the whole configuration, so an optional field that is missing

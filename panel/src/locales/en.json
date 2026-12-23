@@ -45,15 +45,23 @@
     "none": "None",
     "maxOutage": "Longest outage in minutes (optional)",
     "maxOutageHint": "After a restart or a power cut the light returns to its previous state, unless the outage was longer. Empty: always, 0: never. After a power cut the outage may seem up to 10 minutes longer.",
+    "power": "Power in watts (optional)",
+    "multiplier": "Multiplier (optional)",
+    "totalPower": "{{power, number(maximumFractionDigits: 2)}} W × {{multiplier, number(maximumFractionDigits: 2)}} = {{total, number(maximumFractionDigits: 2)}} W",
+    "powerHint": "With the power Home Assistant shows how much the light takes and can calculate its energy. The multiplier is, for example, the number of equal bulbs or the length of an LED strip in meters.",
     "id": "ID",
     "enabled": "Enabled",
     "enabledHint": "A disabled light turns off and does not react to anything, but keeps its input and output.",
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",
-    "confirmId": "Change ID from “{{from}}” to “{{to}}”?",
     "confirmDelete": "Delete light “{{name}}”? Its output will be turned off.",
     "failed": "Could not save the changes."
+  },
+  "idChange": {
+    "renameFirst": "To keep the history in Home Assistant, change the entity IDs there before you save:",
+    "stayConnected": "Rulon must be connected to the broker at that time. If you have given an entity another ID in Home Assistant, change that one.",
+    "confirm": "Change ID from “{{from}}” to “{{to}}”? Home Assistant keeps the history only if you have already changed the entity IDs there."
   },
   "problem": {
     "id": {
@@ -69,6 +77,12 @@
     },
     "input": {
       "missing": "There is no such input."
+    },
+    "power_watts": {
+      "invalid": "Enter a number greater than 0."
+    },
+    "power_multiplier": {
+      "invalid": "Enter a number greater than 0."
     }
   }
 }
