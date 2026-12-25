@@ -62,6 +62,7 @@
   "idChange": {
     "renameFirst": "To keep the history in Home Assistant, change the entity IDs there before you save:",
     "stayConnected": "Rulon must be connected to the broker at that time. If you have given an entity another ID in Home Assistant, change that one.",
+    "energy": "If Home Assistant counts the energy of this device, also change the ID of the energy sensor there. After you save, choose the new IDs in the Energy dashboard settings.",
     "confirm": "Change ID from “{{from}}” to “{{to}}”? Home Assistant keeps the history only if you have already changed the entity IDs there."
   },
   "problem": {

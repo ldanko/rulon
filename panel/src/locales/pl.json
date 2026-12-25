@@ -64,6 +64,7 @@
   "idChange": {
     "renameFirst": "Aby zachować historię w Home Assistant, przed zapisaniem zmień tam ID encji:",
     "stayConnected": "Rulon musi być w tym czasie połączony z brokerem. Jeśli encja ma w Home Assistant inne, własne ID, zmień właśnie je.",
+    "energy": "Jeśli Home Assistant liczy energię tego urządzenia, zmień tam też ID licznika. Po zapisaniu wybierz nowe ID w ustawieniach panelu Energia.",
     "confirm": "Zmienić ID z „{{from}}” na „{{to}}”? Historia w Home Assistant zostanie tylko wtedy, gdy ID encji są już tam zmienione."
   },
   "problem": {

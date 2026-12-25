@@ -164,6 +164,39 @@ Write in `note` anything worth remembering about the light, such as the type of
 its bulbs or the number of its cable. The panel shows it when the light is
 edited. It is not sent to Home Assistant.
 
+### Backup
+
+Rulon does not keep older versions of its configuration. After changing it, copy
+`config.toml` and `devices.toml` from the controller. As root:
+
+```sh
+cd /opt/rulon
+(umask 077; tar -cf /home/admin/rulon-config.tar config.toml devices.toml)
+chown admin /home/admin/rulon-config.tar
+```
+
+Then on the computer, outside the repository, because the file contains the
+password:
+
+```bash
+scp admin@pfc200:rulon-config.tar .
+ssh admin@pfc200 rm rulon-config.tar
+```
+
+To restore the configuration, send the file back with
+`scp rulon-config.tar admin@pfc200:`. On a new controller
+[install Rulon](#installing-on-the-pfc200) first. Then as root:
+
+```sh
+/etc/rc.d/S99_rulon stop
+cd /opt/rulon
+tar -xf /home/admin/rulon-config.tar
+rm /home/admin/rulon-config.tar
+/etc/rc.d/S99_rulon start
+```
+
+All outputs turn off until Rulon has started.
+
 ### Lights after a restart
 
 A light returns to its previous state after a restart, a failure or a power cut.
@@ -225,10 +258,8 @@ With `rulon` as the `id` of the controller, the light has these topics:
   time, the light stays there without a state. Delete it by hand.
 - A new name does not create a new entity. Home Assistant uses the area only for
   a device that has none, so change it there as well.
-- A new ID creates new entities. To keep the history, first change the entity IDs
-  in Home Assistant to the new ones, then the ID in Rulon. Change the ID while
-  Rulon is connected to the broker. Otherwise the new light may appear before the
-  old one is removed, and its entity ID gets `_2` at the end.
+- A new ID creates a new device with new entities. To keep the history, see
+  [changing the ID](#changing-the-id-of-a-light).
 - A device deleted in Home Assistant returns when Home Assistant or Rulon
   connects to the broker again. Delete the light in Rulon instead.
 
@@ -252,6 +283,27 @@ The total is in Home Assistant, so a restart of Rulon does not reset it. Energy
 is not counted while Home Assistant or the connection does not work. If the
 connection ends while the light is on, the energy of up to 5 minutes before that
 is lost too.
+
+#### Changing the ID of a light
+
+To keep the history and the energy total, change the ID in this order:
+
+1. In Home Assistant change the entity IDs of the light, its power sensor and
+   its energy sensor to the new ones.
+2. Change the ID in Rulon while it is connected to the broker. Otherwise the new
+   light may appear before the old one is removed, and its entity ID gets `_2`
+   at the end.
+3. In **Settings > Dashboards > Energy** choose the sensors with the new IDs.
+
+Choose an ID that has no data in Home Assistant, for example from a deleted
+light. Otherwise the history stays under the old ID.
+
+If you change the ID only in Rulon, the energy sensor stops counting without any
+warning. Change the ID back and it counts again. The new ID then already has
+data in Home Assistant, so start again with another one.
+
+The light becomes a new device in Home Assistant, with the name and area from
+Rulon. Set your own name, area and labels of the device again.
 
 ### Topics of the old bridge
 

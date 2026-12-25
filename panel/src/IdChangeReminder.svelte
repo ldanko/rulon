@@ -33,6 +33,7 @@
       {/each}
     </ul>
     <p>{t("idChange.stayConnected")}</p>
+    <p>{t("idChange.energy")}</p>
   </div>
 {/if}
 
