@@ -34,6 +34,19 @@
     "noArea": "Bez obszaru",
     "disabled": "nieaktywne"
   },
+  "settings": {
+    "title": "Ustawienia",
+    "close": "Zamknij"
+  },
+  "deviceFile": {
+    "title": "Kopia urządzeń",
+    "hint": "Plik devices.toml zawiera konfigurację wszystkich urządzeń, bez ich stanu. Wysłany plik zastępuje wszystkie urządzenia.",
+    "download": "Pobierz",
+    "upload": "Wyślij",
+    "confirm": "Zastąpić wszystkie urządzenia tymi z pliku „{{name}}”? Światła, których w nim nie ma, zostaną usunięte, także z Home Assistant. Jeśli plik zmienia ID, historia w Home Assistant zostanie tylko wtedy, gdy ID encji są już tam zmienione.",
+    "replaced": "Urządzenia zostały zastąpione.",
+    "failed": "Nie udało się zastąpić urządzeń."
+  },
   "form": {
     "newLight": "Nowe światło",
     "editLight": "Edycja światła",

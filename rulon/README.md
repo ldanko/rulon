@@ -166,36 +166,18 @@ edited. It is not sent to Home Assistant.
 
 ### Backup
 
-Rulon does not keep older versions of its configuration. After changing it, copy
-`config.toml` and `devices.toml` from the controller. As root:
+Rulon does not keep older versions of its configuration. After changing the
+devices, download `devices.toml` in **Settings** in the panel. To restore them,
+upload the file there. On a new controller
+[install Rulon](#installing-on-the-pfc200) first.
 
-```sh
-cd /opt/rulon
-(umask 077; tar -cf /home/admin/rulon-config.tar config.toml devices.toml)
-chown admin /home/admin/rulon-config.tar
-```
+The uploaded file replaces all devices without a restart. Lights that are not in
+it are deleted, also from Home Assistant. A light with another ID than now is
+a [new one](#changing-the-id-of-a-light) for Home Assistant. An invalid file
+changes nothing.
 
-Then on the computer, outside the repository, because the file contains the
-password:
-
-```bash
-scp admin@pfc200:rulon-config.tar .
-ssh admin@pfc200 rm rulon-config.tar
-```
-
-To restore the configuration, send the file back with
-`scp rulon-config.tar admin@pfc200:`. On a new controller
-[install Rulon](#installing-on-the-pfc200) first. Then as root:
-
-```sh
-/etc/rc.d/S99_rulon stop
-cd /opt/rulon
-tar -xf /home/admin/rulon-config.tar
-rm /home/admin/rulon-config.tar
-/etc/rc.d/S99_rulon start
-```
-
-All outputs turn off until Rulon has started.
+The panel does not offer `config.toml`, because it has the password. Keep the
+`config.pfc200.toml` from the installation.
 
 ### Lights after a restart
 
@@ -366,12 +348,15 @@ The server has no login. Access to it is controlled by the network.
 | `PUT /api/v1/lights/{id}` | Turns a light on or off, body `{"on": true}` |
 | `PUT /api/v1/lights/{id}/config` | Replaces the configuration of a light, which may change its `id` |
 | `DELETE /api/v1/lights/{id}` | Deletes a light |
+| `GET /api/v1/devices.toml` | Device file with the configuration of all devices |
+| `PUT /api/v1/devices.toml` | Replaces all devices with those from the file in the body |
 | `GET /api/v1/events` | Server-sent events `modules`, `input`, `output` and `lights`, each with the full state after changes |
 | `/mcp` | MCP server (Streamable HTTP) |
 
 The MCP server has the same operations, except for the event stream.
 `list_lights` and `set_light` control the lights. `add_light`, `update_light`
-and `delete_light` change their configuration. `list_io_modules`,
+and `delete_light` change their configuration. `get_device_file` and
+`replace_device_file` read and replace the whole device file. `list_io_modules`,
 `list_io_inputs`, `get_io_input`, `set_io_input`, `list_io_outputs` and
 `get_io_output` give access to raw I/O.
 
@@ -392,6 +377,9 @@ An invalid setting gives status 422 and the reason. `code` is `invalid`,
 ```json
 {"field": "output", "code": "taken", "message": "light \"desk\": output 50 belongs to \"office_main\""}
 ```
+
+A device file with a syntax error or an unknown field gives status 422 and the
+reason as text.
 
 A request to turn a disabled light on or off gives status 409.
 

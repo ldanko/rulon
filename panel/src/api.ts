@@ -90,19 +90,35 @@ export function deleteLight(id: string): Promise<void> {
   return send("DELETE", lightUrl(id));
 }
 
+/** Address that returns the device file as a download */
+export const DEVICE_FILE_URL = "/api/v1/devices.toml";
+
+/**
+ * Replaces all devices with those from the file. The new list arrives through
+ * `followState`.
+ */
+export function replaceDeviceFile(file: File): Promise<void> {
+  return request("PUT", DEVICE_FILE_URL, "application/toml", file);
+}
+
 function lightUrl(id: string): string {
   return `/api/v1/lights/${encodeURIComponent(id)}`;
 }
 
-async function send(
+function send(method: string, url: string, body?: unknown): Promise<void> {
+  return request(method, url, "application/json", JSON.stringify(body));
+}
+
+async function request(
   method: string,
   url: string,
-  body?: unknown,
+  contentType: string,
+  body: BodyInit,
 ): Promise<void> {
   const response = await fetch(url, {
     method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    headers: { "Content-Type": contentType },
+    body,
   });
   if (!response.ok) {
     if (response.headers.get("Content-Type") === "application/json") {

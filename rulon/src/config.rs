@@ -418,7 +418,13 @@ impl DevicesConfig {
         Ok(devices)
     }
 
-    fn parse(contents: &str, rail: &Rail) -> Result<DevicesConfig, anyhow::Error> {
+    /// Reads the devices from TOML and checks them against the rail.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidSetting`] if a setting breaks a rule, or another error
+    /// if the text is not a valid device file.
+    pub fn parse(contents: &str, rail: &Rail) -> Result<DevicesConfig, anyhow::Error> {
         let devices: DevicesConfig = toml::from_str(contents)?;
         for (index, light) in devices.lights.iter().enumerate() {
             light.check(
@@ -430,6 +436,12 @@ impl DevicesConfig {
         Ok(devices)
     }
 
+    /// Returns the contents of the device file.
+    pub fn to_toml_string(&self) -> String {
+        let devices = toml::to_string(self).expect("devices have only values that TOML supports");
+        format!("# Written by rulon. Stop it before editing this file.\n\n{devices}")
+    }
+
     /// Replaces the file with these devices.
     ///
     /// A failure or a power cut leaves either the previous or the new file. The
@@ -439,11 +451,7 @@ impl DevicesConfig {
     ///
     /// Returns an error if the file cannot be written or replaced.
     pub fn save(&self, path: &Path) -> Result<(), anyhow::Error> {
-        let contents = format!(
-            "# Written by rulon. Stop it before editing this file.\n\n{}",
-            toml::to_string(self).context("failed to serialize devices")?
-        );
-        file::replace(path, &contents)
+        file::replace(path, &self.to_toml_string())
             .with_context(|| format!("failed to write {}", path.display()))
     }
 }

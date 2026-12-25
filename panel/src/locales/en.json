@@ -32,6 +32,19 @@
     "noArea": "No area",
     "disabled": "disabled"
   },
+  "settings": {
+    "title": "Settings",
+    "close": "Close"
+  },
+  "deviceFile": {
+    "title": "Backup of devices",
+    "hint": "The file devices.toml has the configuration of all devices, without their states. An uploaded file replaces all devices.",
+    "download": "Download",
+    "upload": "Upload",
+    "confirm": "Replace all devices with those from the file “{{name}}”? Lights that are not in it will be deleted, also from Home Assistant. If the file changes an ID, Home Assistant keeps the history only if you have already changed the entity IDs there.",
+    "replaced": "Devices have been replaced.",
+    "failed": "Could not replace the devices."
+  },
   "form": {
     "newLight": "New light",
     "editLight": "Edit light",

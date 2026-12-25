@@ -5,7 +5,7 @@ use std::time::Duration;
 use axum::{
     Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{StatusCode, header},
     response::{
         IntoResponse, Response,
         sse::{Event, KeepAlive, Sse},
@@ -41,6 +41,7 @@ impl IntoResponse for AppError {
                 StatusCode::NOT_FOUND
             }
             AppError::DisabledLight(_) => StatusCode::CONFLICT,
+            AppError::InvalidDeviceFile(_) => StatusCode::UNPROCESSABLE_ENTITY,
             AppError::Save(_) => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::Stopped => StatusCode::SERVICE_UNAVAILABLE,
         };
@@ -117,6 +118,26 @@ async fn delete_light(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Returns the device file as a download.
+async fn device_file(State(app): State<App>) -> impl IntoResponse {
+    let headers = [
+        (header::CONTENT_TYPE, "application/toml"),
+        (
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"devices.toml\"",
+        ),
+    ];
+    (headers, app.device_file())
+}
+
+async fn replace_device_file(
+    State(app): State<App>,
+    contents: String,
+) -> Result<StatusCode, AppError> {
+    app.replace_device_file(&contents).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Sends a part of the state after connecting and when it changes.
 fn state_events<T>(
     app: App,
@@ -167,4 +188,8 @@ pub fn router() -> Router<App> {
         .route("/api/v1/lights", get(lights).post(add_light))
         .route("/api/v1/lights/{id}", put(set_light).delete(delete_light))
         .route("/api/v1/lights/{id}/config", put(update_light))
+        .route(
+            "/api/v1/devices.toml",
+            get(device_file).put(replace_device_file),
+        )
 }

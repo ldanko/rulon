@@ -53,6 +53,9 @@ pub enum AppError {
     /// A setting of a device breaks a rule.
     #[error(transparent)]
     InvalidSetting(#[from] InvalidSetting),
+    /// The text is not a valid device file.
+    #[error("invalid device file: {0:#}")]
+    InvalidDeviceFile(anyhow::Error),
     /// The device file could not be replaced, so nothing has changed.
     #[error("failed to save devices: {0:#}")]
     Save(anyhow::Error),
@@ -286,6 +289,33 @@ impl App {
         self.change_devices(move |devices, _, _| {
             let index = find_light(devices, &id)?;
             devices.lights.remove(index);
+            Ok(())
+        })
+        .await
+    }
+
+    /// Returns the current contents of the device file.
+    pub fn device_file(&self) -> String {
+        self.state.borrow().devices.to_toml_string()
+    }
+
+    /// Replaces all devices with those from a device file, saves and applies
+    /// them.
+    ///
+    /// Outputs that no device uses anymore are turned off. Other outputs keep
+    /// their state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the text is not a valid device file, a setting is
+    /// invalid, the file cannot be saved or the loop has stopped.
+    pub async fn replace_device_file(&self, contents: &str) -> Result<(), AppError> {
+        let replacement = DevicesConfig::parse(contents, &self.rail).map_err(|err| {
+            err.downcast()
+                .map_or_else(AppError::InvalidDeviceFile, AppError::InvalidSetting)
+        })?;
+        self.change_devices(move |devices, _, _| {
+            *devices = replacement;
             Ok(())
         })
         .await

@@ -10,6 +10,7 @@
   import { t } from "./i18n";
   import LightForm from "./LightForm.svelte";
   import Rail from "./Rail.svelte";
+  import Settings from "./Settings.svelte";
   import State from "./State.svelte";
 
   let modules = $state.raw<IoModule[]>();
@@ -19,6 +20,7 @@
   let connected = $state(false);
   // Open form, with the light to edit or without it for a new one
   let form = $state.raw<{ light?: Light }>();
+  let settingsOpen = $state(false);
   // Name of the item whose last change failed
   let failed = $state<string>();
 
@@ -75,10 +77,17 @@
       {t("connection.connecting")}
     {/if}
   </p>
+  <button class="item settings" onclick={() => (settingsOpen = true)}>
+    {t("settings.title")}
+  </button>
   {#if failed !== undefined}
     <p role="alert">{t("state.failed", { name: failed })}</p>
   {/if}
 </header>
+
+{#if settingsOpen}
+  <Settings {connected} onclose={() => (settingsOpen = false)} />
+{/if}
 
 {#if modules && inputs && outputs}
   <main class={{ stale: !connected }}>
@@ -180,6 +189,12 @@
     font-size: 1rem;
   }
 
+  /* A long text wraps and leaves the button in its place. */
+  [role="status"] {
+    flex: 1;
+    text-align: end;
+  }
+
   [role="alert"] {
     width: 100%;
   }
@@ -240,7 +255,8 @@
   }
 
   .edit,
-  .add {
+  .add,
+  .settings {
     width: auto;
   }
 

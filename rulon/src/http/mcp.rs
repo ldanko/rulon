@@ -65,6 +65,13 @@ struct DeleteLight {
     id: String,
 }
 
+/// Arguments of the MCP tool `replace_device_file`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ReplaceDeviceFile {
+    /// Complete contents of the new file, in TOML
+    contents: String,
+}
+
 impl IntoContents for AppError {
     fn into_contents(self) -> Vec<ContentBlock> {
         let content = match &self {
@@ -126,6 +133,31 @@ impl McpServer {
         Parameters(DeleteLight { id }): Parameters<DeleteLight>,
     ) -> Result<(), AppError> {
         self.app.delete_light(id).await
+    }
+
+    /// Get the device file `devices.toml` with the configuration of all devices.
+    /// Use it to make a backup or to compare the devices with another file. It
+    /// has no states of devices.
+    #[tool(annotations(read_only_hint = true))]
+    async fn get_device_file(&self) -> String {
+        self.app.device_file()
+    }
+
+    /// Replace the configuration of all devices with a complete device file, for
+    /// example to restore a backup or to change many devices at once. Devices
+    /// missing in the file are deleted, also from Home Assistant, and their
+    /// outputs turn off. An invalid file changes nothing. Get the current file
+    /// first with get_device_file. Use update_light to change one light.
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = true
+    ))]
+    async fn replace_device_file(
+        &self,
+        Parameters(ReplaceDeviceFile { contents }): Parameters<ReplaceDeviceFile>,
+    ) -> Result<(), AppError> {
+        self.app.replace_device_file(&contents).await
     }
 
     /// List the I/O modules in their order on the rail, with the channels of

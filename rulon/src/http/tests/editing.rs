@@ -1,6 +1,6 @@
 //! Changes of the device configuration on the simulated bus
 
-use std::path::PathBuf;
+use std::{fs::read_to_string, path::PathBuf};
 
 use tempfile::tempdir;
 use tokio_util::sync::CancellationToken;
@@ -162,4 +162,93 @@ async fn failed_save_changes_nothing() {
 
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(lights(&router).await, json!([]));
+}
+
+#[rstest]
+#[case::api(false)]
+#[case::mcp(true)]
+#[tokio::test]
+async fn device_file_replaces_all_lights(#[case] use_mcp: bool) {
+    let directory = tempdir().unwrap();
+    let file = directory.path().join("devices.toml");
+    let router = running_application(file.clone()).await;
+    let uri = "/api/v1/devices.toml";
+    for light in [
+        json!({"id": "desk", "name": "Desk", "enabled": true, "output": 50, "note": "GU10\nnew"}),
+        json!({"id": "hall", "name": "Hall", "enabled": true, "output": 51}),
+        json!({"id": "lamp", "name": "Lamp", "enabled": true, "output": 52}),
+    ] {
+        call_tool(&router, "add_light", light).await.unwrap();
+    }
+    call_tool(&router, "set_light", json!({"id": "desk", "on": true}))
+        .await
+        .unwrap();
+
+    let backup = if use_mcp {
+        call_tool(&router, "get_device_file", json!({}))
+            .await
+            .unwrap()
+    } else {
+        call_api(&router, "GET", uri, "").await.1
+    };
+    assert_eq!(backup, read_to_string(&file).unwrap());
+    // Changing one light at a time cannot swap outputs.
+    let (kept, _) = backup.rsplit_once("[[lights]]").unwrap();
+    let swapped = kept
+        .replace("output = 50", "output = 0")
+        .replace("output = 51", "output = 50")
+        .replace("output = 0", "output = 51");
+    if use_mcp {
+        let arguments = json!({"contents": swapped});
+        call_tool(&router, "replace_device_file", arguments)
+            .await
+            .unwrap();
+    } else {
+        let (status, _) = call_api(&router, "PUT", uri, &swapped).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+
+    for router in [&router, &running_application(file).await] {
+        let lights = lights(router).await;
+        let outputs: Vec<_> = lights
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|light| (light["id"].as_str().unwrap(), light["output"].as_u64()))
+            .collect();
+        assert_eq!(outputs, [("desk", Some(51)), ("hall", Some(50))]);
+        assert_eq!(lights[0]["note"], "GU10\nnew");
+    }
+}
+
+#[rstest]
+#[case::syntax("[[lights]", "invalid device file: ")]
+#[case::missing_field("[[lights]]\nid = \"desk\"", "invalid device file: ")]
+#[case::other_file("[http]\nlisten = \"0.0.0.0:8080\"", "invalid device file: ")]
+#[case::missing_output(
+    "[[lights]]\nid = \"desk\"\nname = \"Desk\"\nenabled = true\noutput = 90",
+    r#"{"field":"output","code":"missing","#
+)]
+#[tokio::test]
+async fn invalid_device_file_changes_nothing(#[case] contents: &str, #[case] expected: &str) {
+    let directory = tempdir().unwrap();
+    let file = directory.path().join("devices.toml");
+    let router = running_application(file.clone()).await;
+    let light = json!({"id": "hall", "name": "Hall", "enabled": true, "output": 51});
+    call_tool(&router, "add_light", light).await.unwrap();
+    let previous = (lights(&router).await, read_to_string(&file).unwrap());
+
+    let (status, body) = call_api(&router, "PUT", "/api/v1/devices.toml", contents).await;
+    let arguments = json!({"contents": contents});
+    let text = call_tool(&router, "replace_device_file", arguments)
+        .await
+        .unwrap_err();
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body.starts_with(expected), "{body}");
+    assert_eq!(text, body);
+    assert_eq!(
+        (lights(&router).await, read_to_string(&file).unwrap()),
+        previous
+    );
 }
