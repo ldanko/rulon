@@ -65,7 +65,7 @@
 </script>
 
 <header>
-  <h1>{t("title")}</h1>
+  <h1>Rulon</h1>
   <p role="status" class={{ lost: !connected }}>
     {#if connected}
       {t("connection.connected")}

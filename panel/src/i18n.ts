@@ -40,4 +40,3 @@ i18next.init({
 export const t = i18next.t;
 
 document.documentElement.lang = language;
-document.title = t("title");
