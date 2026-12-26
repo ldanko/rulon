@@ -20,8 +20,8 @@ use serde::Deserialize;
 
 use crate::{
     app::{App, AppError},
-    config::LightConfig,
-    http::{Bit, Image, IoModules, Lights},
+    config::{LightConfig, SwitchConfig},
+    http::{Bit, Image, IoModules, Lights, Switches},
 };
 
 /// Arguments of the MCP tools that read one input or output.
@@ -65,6 +65,31 @@ struct DeleteLight {
     id: String,
 }
 
+/// Arguments of the MCP tool `set_switch`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SetSwitch {
+    /// Identifier of the switch
+    id: String,
+    /// True to turn the switch on
+    on: bool,
+}
+
+/// Arguments of the MCP tool `update_switch`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct UpdateSwitch {
+    /// Current identifier of the switch
+    id: String,
+    /// Complete new configuration. Another `id` here changes the identifier.
+    switch: SwitchConfig,
+}
+
+/// Arguments of the MCP tool `delete_switch`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DeleteSwitch {
+    /// Identifier of the switch
+    id: String,
+}
+
 /// Arguments of the MCP tool `replace_device_file`.
 #[derive(Debug, Deserialize, JsonSchema)]
 struct ReplaceDeviceFile {
@@ -93,9 +118,7 @@ impl McpServer {
     /// List all lights with their configuration and current state.
     #[tool(annotations(read_only_hint = true))]
     async fn list_lights(&self) -> wrapper::Json<Lights> {
-        wrapper::Json(Lights {
-            lights: self.app.lights().collect(),
-        })
+        wrapper::Json(Lights::new(&self.app))
     }
 
     /// Turn a light on or off. Fails for a light with `enabled` set to false.
@@ -107,11 +130,12 @@ impl McpServer {
         self.app.set_light(&id, on)
     }
 
-    /// Add a light and start to control it at once. Use list_lights to see
-    /// which outputs are taken. An error names the invalid field.
+    /// Add a light and start to control it at once. Use list_lights and
+    /// list_switches to see which outputs are taken. An error names the invalid
+    /// field.
     #[tool(annotations(read_only_hint = false, destructive_hint = false))]
     async fn add_light(&self, Parameters(light): Parameters<LightConfig>) -> Result<(), AppError> {
-        self.app.add_light(light).await
+        self.app.add_device(light).await
     }
 
     /// Replace the configuration of a light. Start from the values returned by
@@ -123,7 +147,7 @@ impl McpServer {
         &self,
         Parameters(UpdateLight { id, light }): Parameters<UpdateLight>,
     ) -> Result<(), AppError> {
-        self.app.update_light(id, light).await
+        self.app.update_device(id, light).await
     }
 
     /// Delete a light from the configuration and turn its output off.
@@ -132,7 +156,61 @@ impl McpServer {
         &self,
         Parameters(DeleteLight { id }): Parameters<DeleteLight>,
     ) -> Result<(), AppError> {
-        self.app.delete_light(id).await
+        self.app.delete_device::<LightConfig>(id).await
+    }
+
+    /// List all switches, such as heating circuits, with their configuration and
+    /// current state. The state tells when and why a switch turns off by itself.
+    #[tool(annotations(read_only_hint = true))]
+    async fn list_switches(&self) -> wrapper::Json<Switches> {
+        wrapper::Json(Switches::new(&self.app))
+    }
+
+    /// Turn a switch on or off. A switch with `request_valid_minutes` turns off
+    /// after that time unless it is turned on again before. Fails for a switch
+    /// with `enabled` set to false, and when turning on a switch that is paused
+    /// after `max_on_minutes`. A thermostat in Home Assistant may soon change the
+    /// state again.
+    #[tool(annotations(read_only_hint = false, idempotent_hint = false))]
+    async fn set_switch(
+        &self,
+        Parameters(SetSwitch { id, on }): Parameters<SetSwitch>,
+    ) -> Result<(), AppError> {
+        self.app.set_switch(&id, on)
+    }
+
+    /// Add a switch and start to control it at once. It starts turned off. Use
+    /// list_lights and list_switches to see which outputs are taken. An error
+    /// names the invalid field.
+    #[tool(annotations(read_only_hint = false, destructive_hint = false))]
+    async fn add_switch(
+        &self,
+        Parameters(switch): Parameters<SwitchConfig>,
+    ) -> Result<(), AppError> {
+        self.app.add_device(switch).await
+    }
+
+    /// Replace the configuration of a switch. Start from the values returned by
+    /// list_switches without `on`, `turns_off` and `paused_until` and change only
+    /// what is needed. New times apply at once, also to a switch that is on.
+    /// Moving the switch to another output turns the previous output off. Set
+    /// `enabled` to false to turn the switch off and block its control without
+    /// deleting it.
+    #[tool(annotations(read_only_hint = false))]
+    async fn update_switch(
+        &self,
+        Parameters(UpdateSwitch { id, switch }): Parameters<UpdateSwitch>,
+    ) -> Result<(), AppError> {
+        self.app.update_device(id, switch).await
+    }
+
+    /// Delete a switch from the configuration and turn its output off.
+    #[tool(annotations(read_only_hint = false, destructive_hint = true))]
+    async fn delete_switch(
+        &self,
+        Parameters(DeleteSwitch { id }): Parameters<DeleteSwitch>,
+    ) -> Result<(), AppError> {
+        self.app.delete_device::<SwitchConfig>(id).await
     }
 
     /// Get the device file `devices.toml` with the configuration of all devices.
@@ -147,7 +225,8 @@ impl McpServer {
     /// example to restore a backup or to change many devices at once. Devices
     /// missing in the file are deleted, also from Home Assistant, and their
     /// outputs turn off. An invalid file changes nothing. Get the current file
-    /// first with get_device_file. Use update_light to change one light.
+    /// first with get_device_file. Use update_light or update_switch to change
+    /// one device.
     #[tool(annotations(
         read_only_hint = false,
         destructive_hint = true,
@@ -188,7 +267,7 @@ impl McpServer {
 
     /// Change the raw state of a digital input, as if its switch had changed.
     /// The state stays until the next change of the switch or another request.
-    /// To control a device, use its own tool such as set_light.
+    /// To control a device, use its own tool such as set_light or set_switch.
     #[tool(annotations(read_only_hint = false, idempotent_hint = true))]
     async fn set_io_input(
         &self,

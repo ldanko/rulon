@@ -25,7 +25,10 @@ use tokio::sync::{
 use tokio_util::sync::CancellationToken;
 use tracing::info;
 
-use crate::{config::DevicesConfig, devices::Devices};
+use crate::{
+    config::DevicesConfig,
+    devices::{Devices, switches::Switches},
+};
 
 #[cfg(all(test, not(kbus_hardware)))]
 mod tests;
@@ -47,10 +50,12 @@ pub struct Snapshot {
     pub outputs: ProcessData,
     /// Devices that work on these channels
     pub devices: Arc<DevicesConfig>,
+    /// Switches with their times
+    pub switches: Switches,
 }
 
 /// Request from the application to the loop. An unknown number or identifier has
-/// no effect, and neither has a request for a disabled light.
+/// no effect, and neither has a request for a disabled device.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// Changes the state of an input as if its switch had changed.
@@ -63,6 +68,13 @@ pub enum Command {
     /// Turns a light on or off.
     SetLight {
         /// Identifier of the light
+        id: String,
+        /// Requested state
+        on: bool,
+    },
+    /// Turns a switch on or off. A switch in its pause does not turn on.
+    SetSwitch {
+        /// Identifier of the switch
         id: String,
         /// Requested state
         on: bool,
@@ -172,12 +184,14 @@ fn run(
             previous.inputs != *inputs
                 || previous.outputs.as_bitslice() != outputs
                 || !Arc::ptr_eq(&previous.devices, devices.config())
+                || previous.switches != *devices.switches()
         });
         if changed {
             let snapshot = Snapshot {
                 inputs: inputs.clone(),
                 outputs: ProcessData::from_bitslice(outputs),
                 devices: devices.config().clone(),
+                switches: devices.switches().clone(),
             };
             previous = Some(snapshot.clone());
             // The bus must keep running if the panel is gone.
@@ -197,7 +211,8 @@ fn run(
                 inputs.set(number, value);
             }
         }
-        devices.update(&inputs, bus.outputs_mut());
+        let now = Instant::now();
+        devices.update(now, &inputs, bus.outputs_mut());
 
         // Each command works on the state left by the previous one.
         while let Ok(command) = command_rx.try_recv() {
@@ -206,17 +221,20 @@ fn run(
                     if let Some(mut input) = inputs.get_mut(number) {
                         input.set(value);
                     }
-                    devices.update(&inputs, bus.outputs_mut());
+                    devices.update(now, &inputs, bus.outputs_mut());
                     // The next command may change the input back.
                     report(&inputs, bus.outputs(), &devices);
                 }
                 Command::SetLight { id, on } => devices.set_light(&id, on, bus.outputs_mut()),
+                Command::SetSwitch { id, on } => {
+                    devices.set_switch(&id, on, now, bus.outputs_mut());
+                }
                 Command::SetFreeOutput { number, value } => {
                     devices.set_free_output(number, value, bus.outputs_mut());
                 }
                 Command::TurnOffFreeOutputs => devices.turn_off_free_outputs(bus.outputs_mut()),
                 Command::ReplaceDevices(latest) => {
-                    devices.replace(latest, &inputs, bus.outputs_mut());
+                    devices.replace(latest, now, &inputs, bus.outputs_mut());
                 }
             }
         }

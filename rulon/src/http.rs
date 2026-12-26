@@ -18,7 +18,11 @@ use serde::{Deserialize, Serialize, Serializer};
 use tokio::net::TcpListener;
 use tracing::info;
 
-use crate::{app::App, config::HttpConfig, devices::lights::LightState};
+use crate::{
+    app::App,
+    config::HttpConfig,
+    devices::{lights::LightState, switches::SwitchState},
+};
 
 mod api;
 mod mcp;
@@ -115,6 +119,28 @@ impl IoModules {
 #[derive(Debug, PartialEq, Serialize, JsonSchema)]
 struct Lights {
     lights: Vec<LightState>,
+}
+
+impl Lights {
+    fn new(app: &App) -> Lights {
+        Lights {
+            lights: app.lights().collect(),
+        }
+    }
+}
+
+/// State of all switches.
+#[derive(Debug, PartialEq, Serialize, JsonSchema)]
+struct Switches {
+    switches: Vec<SwitchState>,
+}
+
+impl Switches {
+    fn new(app: &App) -> Switches {
+        Switches {
+            switches: app.switches().collect(),
+        }
+    }
 }
 
 /// Panel files. A release build fails if the panel has not been built.

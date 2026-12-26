@@ -173,6 +173,66 @@ impl Config {
 pub struct DevicesConfig {
     /// Lights, each with its own output
     pub lights: Vec<LightConfig>,
+    /// Switches, each with its own output
+    pub switches: Vec<SwitchConfig>,
+}
+
+/// Settings that devices of every class have.
+#[derive(Debug, Clone, Copy)]
+pub struct DeviceSettings<'a> {
+    /// Name of the class
+    pub class: &'static str,
+    /// Identifier, unique in the class
+    pub id: &'a str,
+    pub name: &'a str,
+    pub area: Option<&'a str>,
+    pub enabled: bool,
+    pub output: usize,
+    pub power_watts: Option<f64>,
+    pub power_multiplier: Option<f64>,
+    pub note: Option<&'a str>,
+}
+
+/// Configuration of a device in one of the classes.
+pub trait DeviceConfig: Sized + Send + 'static {
+    /// Name of the class
+    const CLASS: &'static str;
+
+    /// Returns the settings that devices of every class have.
+    fn settings(&self) -> DeviceSettings<'_>;
+
+    /// Returns all devices of this class.
+    fn list(devices: &DevicesConfig) -> &[Self];
+
+    /// Returns all devices of this class to change them.
+    fn list_mut(devices: &mut DevicesConfig) -> &mut Vec<Self>;
+
+    /// Checks the settings that only this class has.
+    fn check_own(&self, input_bits: usize) -> Result<(), Problem>;
+
+    /// Checks the device against the channels of the rail and other devices.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first setting that breaks a rule.
+    fn check(
+        &self,
+        others: &DevicesConfig,
+        input_bits: usize,
+        output_bits: usize,
+    ) -> Result<(), InvalidSetting> {
+        let settings = self.settings();
+        settings
+            .check_identity(others)
+            .and_then(|()| settings.check_output(others, output_bits))
+            .and_then(|()| self.check_own(input_bits))
+            .and_then(|()| settings.check_description())
+            .map_err(|(field, code, problem)| InvalidSetting {
+                field,
+                code,
+                message: format!("{} {:?}: {problem}", Self::CLASS, settings.id),
+            })
+    }
 }
 
 /// Configuration of a light controlled by one output.
@@ -209,6 +269,46 @@ pub struct LightConfig {
     pub note: Option<String>,
 }
 
+/// Configuration of a switch that controls one output, for example heating.
+///
+/// Without the optional times it only turns on and off on request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SwitchConfig {
+    /// Stable identifier, unique among switches. Lowercase letters `a-z`,
+    /// digits and single underscores between them.
+    pub id: String,
+    /// Name shown to the user
+    pub name: String,
+    /// Part of the house where the switched device is
+    pub area: Option<String>,
+    /// False to keep the switch off and ignore all requests. It still owns its
+    /// output.
+    pub enabled: bool,
+    /// Zero-based output number. An output belongs to one device.
+    pub output: usize,
+    /// How many minutes a request to turn on is valid. Each new one starts this
+    /// time again, and without a new one the switch turns off. Use it for
+    /// heating, so that it does not stay on when its thermostat stops working.
+    pub request_valid_minutes: Option<u32>,
+    /// Longest time in minutes that the switch may stay on. New requests do not
+    /// extend it. Use it for heating under a wooden floor. Requires
+    /// `pause_minutes`.
+    pub max_on_minutes: Option<u32>,
+    /// How many minutes the switch stays off after it has reached
+    /// `max_on_minutes`. It rejects requests to turn on during that time and
+    /// needs a new one later. Requires `max_on_minutes`.
+    pub pause_minutes: Option<u32>,
+    /// Power in watts that the switched device takes, or a part of it, see
+    /// `power_multiplier`.
+    pub power_watts: Option<f64>,
+    /// Multiplier of `power_watts`, for example the number of equal heating
+    /// mats. Without a value it is 1.
+    pub power_multiplier: Option<f64>,
+    /// Note of the user, such as the type of the floor. It may have many lines.
+    pub note: Option<String>,
+}
+
 /// A setting that breaks a rule.
 #[derive(Debug, PartialEq, Error, Serialize)]
 #[error("{message}")]
@@ -235,6 +335,12 @@ pub enum Field {
     Output,
     /// Input number
     Input,
+    /// Time after which a request to turn on expires
+    RequestValidMinutes,
+    /// Longest time that a switch may stay on
+    MaxOnMinutes,
+    /// Pause after the longest time
+    PauseMinutes,
     /// Power in watts
     PowerWatts,
     /// Multiplier of the power
@@ -255,6 +361,9 @@ pub enum Code {
     Taken,
 }
 
+/// Setting that breaks a rule, the kind of the problem and its description
+type Problem = (Field, Code, String);
+
 /// Checks an identifier.
 ///
 /// Home Assistant has the same rules for entity identifiers.
@@ -267,110 +376,157 @@ fn is_valid_id(id: &str) -> bool {
     })
 }
 
-impl LightConfig {
-    /// Checks the light against the channels of the rail and other lights.
-    ///
-    /// # Errors
-    ///
-    /// Returns the first setting that breaks a rule.
-    pub fn check(
-        &self,
-        others: &[LightConfig],
-        input_bits: usize,
-        output_bits: usize,
-    ) -> Result<(), InvalidSetting> {
-        let LightConfig {
-            id,
-            name,
-            area,
-            enabled: _,
-            output,
-            input,
-            max_outage_minutes: _,
-            power_watts,
-            power_multiplier,
-            note,
-        } = self;
-        let invalid = |field, code, problem: String| {
-            Err(InvalidSetting {
-                field,
-                code,
-                message: format!("light {id:?}: {problem}"),
-            })
-        };
+impl DeviceSettings<'_> {
+    fn check_identity(&self, others: &DevicesConfig) -> Result<(), Problem> {
+        let invalid = |field, problem: &str| Err((field, Code::Invalid, problem.to_owned()));
+        let DeviceSettings { class, id, .. } = *self;
 
         if !is_valid_id(id) {
             return invalid(
                 Field::Id,
-                Code::Invalid,
-                "id may have only a-z, 0-9 and single underscores between them".to_owned(),
+                "id may have only a-z, 0-9 and single underscores between them",
             );
         }
-        if others.iter().any(|other| other.id == *id) {
-            return invalid(
-                Field::Id,
-                Code::Taken,
-                "id belongs to another light".to_owned(),
-            );
-        }
-        if name.trim().is_empty() {
-            return invalid(Field::Name, Code::Invalid, "name is empty".to_owned());
-        }
-        if area.as_ref().is_some_and(|area| area.trim().is_empty()) {
-            return invalid(Field::Area, Code::Invalid, "area is empty".to_owned());
-        }
-        if *output >= output_bits {
-            return invalid(
-                Field::Output,
-                Code::Missing,
-                format!("output {output} does not exist"),
-            );
-        }
-        if let Some(owner) = others.iter().find(|other| other.output == *output) {
-            return invalid(
-                Field::Output,
-                Code::Taken,
-                format!("output {output} belongs to {:?}", owner.id),
-            );
-        }
-        if let Some(input) = input
-            && *input >= input_bits
+        if others
+            .devices()
+            .any(|other| (other.class, other.id) == (class, id))
         {
-            return invalid(
-                Field::Input,
-                Code::Missing,
-                format!("input {input} does not exist"),
-            );
+            let problem = format!("id belongs to another {class}");
+            return Err((Field::Id, Code::Taken, problem));
         }
-        // TOML has also infinity and NaN.
-        let is_positive = |number: f64| number.is_finite() && number > 0.0;
-        if !power_watts.is_none_or(is_positive) {
-            return invalid(
-                Field::PowerWatts,
-                Code::Invalid,
-                "power is not a positive number".to_owned(),
-            );
+        if self.name.trim().is_empty() {
+            return invalid(Field::Name, "name is empty");
         }
-        if !power_multiplier.is_none_or(is_positive) {
-            return invalid(
-                Field::PowerMultiplier,
-                Code::Invalid,
-                "multiplier of the power is not a positive number".to_owned(),
-            );
-        }
-        if power_multiplier.is_some() && power_watts.is_none() {
-            return invalid(
-                Field::PowerWatts,
-                Code::Invalid,
-                "multiplier of the power requires the power".to_owned(),
-            );
-        }
-        if note.as_ref().is_some_and(|note| note.trim().is_empty()) {
-            return invalid(Field::Note, Code::Invalid, "note is empty".to_owned());
+        if self.area.is_some_and(|area| area.trim().is_empty()) {
+            return invalid(Field::Area, "area is empty");
         }
         Ok(())
     }
 
+    fn check_output(&self, others: &DevicesConfig, output_bits: usize) -> Result<(), Problem> {
+        let output = self.output;
+        if output >= output_bits {
+            let problem = format!("output {output} does not exist");
+            return Err((Field::Output, Code::Missing, problem));
+        }
+        if let Some(owner) = others.devices().find(|other| other.output == output) {
+            let problem = format!("output {output} belongs to {} {:?}", owner.class, owner.id);
+            return Err((Field::Output, Code::Taken, problem));
+        }
+        Ok(())
+    }
+
+    fn check_description(&self) -> Result<(), Problem> {
+        let invalid = |field, problem: &str| Err((field, Code::Invalid, problem.to_owned()));
+        // TOML has also infinity and NaN.
+        let is_positive = |number: f64| number.is_finite() && number > 0.0;
+
+        if !self.power_watts.is_none_or(is_positive) {
+            return invalid(Field::PowerWatts, "power is not a positive number");
+        }
+        if !self.power_multiplier.is_none_or(is_positive) {
+            return invalid(
+                Field::PowerMultiplier,
+                "multiplier of the power is not a positive number",
+            );
+        }
+        if self.power_multiplier.is_some() && self.power_watts.is_none() {
+            return invalid(
+                Field::PowerWatts,
+                "multiplier of the power requires the power",
+            );
+        }
+        if self.note.is_some_and(|note| note.trim().is_empty()) {
+            return invalid(Field::Note, "note is empty");
+        }
+        Ok(())
+    }
+}
+
+impl DeviceConfig for LightConfig {
+    const CLASS: &'static str = "light";
+
+    fn settings(&self) -> DeviceSettings<'_> {
+        DeviceSettings {
+            class: Self::CLASS,
+            id: &self.id,
+            name: &self.name,
+            area: self.area.as_deref(),
+            enabled: self.enabled,
+            output: self.output,
+            power_watts: self.power_watts,
+            power_multiplier: self.power_multiplier,
+            note: self.note.as_deref(),
+        }
+    }
+
+    fn list(devices: &DevicesConfig) -> &[LightConfig] {
+        &devices.lights
+    }
+
+    fn list_mut(devices: &mut DevicesConfig) -> &mut Vec<LightConfig> {
+        &mut devices.lights
+    }
+
+    fn check_own(&self, input_bits: usize) -> Result<(), Problem> {
+        if let Some(input) = self.input
+            && input >= input_bits
+        {
+            let problem = format!("input {input} does not exist");
+            return Err((Field::Input, Code::Missing, problem));
+        }
+        Ok(())
+    }
+}
+
+impl DeviceConfig for SwitchConfig {
+    const CLASS: &'static str = "switch";
+
+    fn settings(&self) -> DeviceSettings<'_> {
+        DeviceSettings {
+            class: Self::CLASS,
+            id: &self.id,
+            name: &self.name,
+            area: self.area.as_deref(),
+            enabled: self.enabled,
+            output: self.output,
+            power_watts: self.power_watts,
+            power_multiplier: self.power_multiplier,
+            note: self.note.as_deref(),
+        }
+    }
+
+    fn list(devices: &DevicesConfig) -> &[SwitchConfig] {
+        &devices.switches
+    }
+
+    fn list_mut(devices: &mut DevicesConfig) -> &mut Vec<SwitchConfig> {
+        &mut devices.switches
+    }
+
+    fn check_own(&self, _: usize) -> Result<(), Problem> {
+        let invalid = |field, problem: &str| Err((field, Code::Invalid, problem.to_owned()));
+        if self.request_valid_minutes == Some(0) {
+            return invalid(
+                Field::RequestValidMinutes,
+                "request_valid_minutes is not greater than 0",
+            );
+        }
+        if self.max_on_minutes == Some(0) {
+            return invalid(Field::MaxOnMinutes, "max_on_minutes is not greater than 0");
+        }
+        if self.pause_minutes == Some(0) {
+            return invalid(Field::PauseMinutes, "pause_minutes is not greater than 0");
+        }
+        match (self.max_on_minutes, self.pause_minutes) {
+            (Some(_), None) => invalid(Field::PauseMinutes, "longest time on requires a pause"),
+            (None, Some(_)) => invalid(Field::MaxOnMinutes, "pause requires the longest time on"),
+            _ => Ok(()),
+        }
+    }
+}
+
+impl LightConfig {
     /// Returns the power in watts of the whole light when it is on.
     pub fn total_power(&self) -> Option<f64> {
         let total = self.power_watts? * self.power_multiplier.unwrap_or(1.0);
@@ -387,7 +543,13 @@ impl DevicesConfig {
 
     /// Checks whether a device uses the output, even if the device is disabled.
     pub fn uses_output(&self, number: usize) -> bool {
-        self.lights.iter().any(|light| light.output == number)
+        self.devices().any(|device| device.output == number)
+    }
+
+    /// Returns the common settings of the devices of all classes.
+    pub fn devices(&self) -> impl Iterator<Item = DeviceSettings<'_>> {
+        let lights = self.lights.iter().map(DeviceConfig::settings);
+        lights.chain(self.switches.iter().map(DeviceConfig::settings))
     }
 
     /// Loads the devices from a TOML file and checks them against the rail.
@@ -413,6 +575,7 @@ impl DevicesConfig {
         info!(
             path = %path.display(),
             lights = devices.lights.len(),
+            switches = devices.switches.len(),
             "Devices loaded"
         );
         Ok(devices)
@@ -425,15 +588,24 @@ impl DevicesConfig {
     /// Returns [`InvalidSetting`] if a setting breaks a rule, or another error
     /// if the text is not a valid device file.
     pub fn parse(contents: &str, rail: &Rail) -> Result<DevicesConfig, anyhow::Error> {
-        let devices: DevicesConfig = toml::from_str(contents)?;
-        for (index, light) in devices.lights.iter().enumerate() {
-            light.check(
-                &devices.lights[..index],
-                rail.input_bits(),
-                rail.output_bits(),
-            )?;
+        let DevicesConfig { lights, switches } = toml::from_str(contents)?;
+        let mut checked = DevicesConfig::default();
+        checked.add_checked(lights, rail)?;
+        checked.add_checked(switches, rail)?;
+        Ok(checked)
+    }
+
+    /// Checks each device against the previous ones and adds it.
+    fn add_checked<D: DeviceConfig>(
+        &mut self,
+        devices: Vec<D>,
+        rail: &Rail,
+    ) -> Result<(), InvalidSetting> {
+        for device in devices {
+            device.check(self, rail.input_bits(), rail.output_bits())?;
+            D::list_mut(self).push(device);
         }
-        Ok(devices)
+        Ok(())
     }
 
     /// Returns the contents of the device file.

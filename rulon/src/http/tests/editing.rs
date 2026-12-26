@@ -1,15 +1,17 @@
 //! Changes of the device configuration on the simulated bus
 
-use std::{fs::read_to_string, path::PathBuf};
+use std::{
+    fs::read_to_string,
+    path::PathBuf,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use tempfile::tempdir;
+use tokio::time::{sleep, timeout};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::{
-    devices::Devices,
-    kbus::{open_bus, spawn},
-};
+use crate::kbus::{open_bus, spawn};
 
 /// Runs an application on the simulated bus with 90 inputs and outputs.
 async fn running_application(devices_file: PathBuf) -> Router {
@@ -30,6 +32,22 @@ async fn running_application(devices_file: PathBuf) -> Router {
         .await
         .unwrap();
     router(app, Vec::new())
+}
+
+async fn switches(router: &Router) -> Value {
+    let (_, body) = call_api(router, "GET", "/api/v1/switches", "").await;
+    from_str::<Value>(&body).unwrap()["switches"].clone()
+}
+
+/// Waits until the K-Bus loop has turned the first switch on or off.
+async fn wait_for_switch(router: &Router, on: bool) {
+    timeout(Duration::from_secs(2), async {
+        while switches(router).await[0]["on"] != on {
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
 }
 
 async fn lights(router: &Router) -> Value {
@@ -146,7 +164,7 @@ async fn api_and_mcp_report_the_same_invalid_setting() {
         json!({
             "field": "output",
             "code": "taken",
-            "message": "light \"shelf\": output 50 belongs to \"desk\"",
+            "message": "light \"shelf\": output 50 belongs to light \"desk\"",
         })
     );
     assert_eq!(text, body);
@@ -251,4 +269,127 @@ async fn invalid_device_file_changes_nothing(#[case] contents: &str, #[case] exp
         (lights(&router).await, read_to_string(&file).unwrap()),
         previous
     );
+}
+
+#[rstest]
+#[case::api(false)]
+#[case::mcp(true)]
+#[tokio::test]
+async fn edited_switches_apply_at_once_and_start_turned_off(#[case] use_mcp: bool) {
+    let directory = tempdir().unwrap();
+    let file = directory.path().join("devices.toml");
+    let router = running_application(file.clone()).await;
+    let heating = json!({"id": "office", "name": "Heating", "enabled": true, "output": 12});
+    let boiler = json!({"id": "boiler", "name": "Boiler", "enabled": true, "output": 53});
+    let renamed = json!({"id": "office_heating", "name": "Heating", "area": "Office", "enabled": true, "output": 12, "request_valid_minutes": 15, "max_on_minutes": 30, "pause_minutes": 15, "power_watts": 1010.0, "power_multiplier": null, "note": "wood"});
+
+    if use_mcp {
+        for (tool, arguments) in [
+            ("add_switch", heating),
+            ("add_switch", boiler),
+            ("set_switch", json!({"id": "office", "on": true})),
+            ("update_switch", json!({"id": "office", "switch": renamed})),
+            ("delete_switch", json!({"id": "boiler"})),
+        ] {
+            call_tool(&router, tool, arguments).await.unwrap();
+        }
+    } else {
+        let on = json!({"on": true});
+        for (method, path, body, expected) in [
+            ("POST", "", heating, StatusCode::CREATED),
+            ("POST", "", boiler, StatusCode::CREATED),
+            ("PUT", "/office", on, StatusCode::NO_CONTENT),
+            ("PUT", "/office/config", renamed, StatusCode::NO_CONTENT),
+            ("DELETE", "/boiler", json!(null), StatusCode::NO_CONTENT),
+        ] {
+            let uri = format!("/api/v1/switches{path}");
+            let (status, _) = call_api(&router, method, &uri, &body.to_string()).await;
+            assert_eq!(status, expected);
+        }
+    }
+
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let mut state = switches(&router).await;
+    let turns_off = state[0]["turns_off"].take();
+    let mut expected = json!([{
+        "id": "office_heating",
+        "name": "Heating",
+        "area": "Office",
+        "enabled": true,
+        "output": 12,
+        "request_valid_minutes": 15,
+        "max_on_minutes": 30,
+        "pause_minutes": 15,
+        "power_watts": 1010.0,
+        "power_multiplier": null,
+        "note": "wood",
+        "on": true,
+        "turns_off": null,
+        "paused_until": null
+    }]);
+    assert_eq!(state, expected);
+    assert_eq!(turns_off["reason"], "request_expired");
+    let minutes = (turns_off["at"].as_f64().unwrap() - now.as_secs_f64()) / 60.0;
+    assert!((14.9..15.1).contains(&minutes), "{minutes}");
+
+    expected[0]["on"] = json!(false);
+    let restarted = running_application(file).await;
+    assert_eq!(switches(&restarted).await, expected);
+}
+
+#[tokio::test]
+async fn switch_and_light_cannot_share_an_output() {
+    let directory = tempdir().unwrap();
+    let router = running_application(directory.path().join("devices.toml")).await;
+    let mut device = json!({"id": "desk", "name": "Desk", "enabled": true, "output": 50});
+    call_tool(&router, "add_light", device.clone())
+        .await
+        .unwrap();
+
+    let uri = "/api/v1/switches";
+    let (status, body) = call_api(&router, "POST", uri, &device.to_string()).await;
+    let text = call_tool(&router, "add_switch", device.clone())
+        .await
+        .unwrap_err();
+
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        from_str::<Value>(&body).unwrap(),
+        json!({
+            "field": "output",
+            "code": "taken",
+            "message": "switch \"desk\": output 50 belongs to light \"desk\"",
+        })
+    );
+    assert_eq!(text, body);
+    // The same identifier in two classes is not a problem.
+    device["output"] = json!(51);
+    call_tool(&router, "add_switch", device).await.unwrap();
+}
+
+#[tokio::test]
+async fn disabled_switch_turns_off_and_rejects_commands() {
+    let directory = tempdir().unwrap();
+    let router = running_application(directory.path().join("devices.toml")).await;
+    let mut device = json!({"id": "boiler", "name": "Boiler", "enabled": true, "output": 53});
+    call_tool(&router, "add_switch", device.clone())
+        .await
+        .unwrap();
+    let on = json!({"id": "boiler", "on": true});
+    call_tool(&router, "set_switch", on.clone()).await.unwrap();
+    wait_for_switch(&router, true).await;
+    device["enabled"] = json!(false);
+    let arguments = json!({"id": "boiler", "switch": device});
+    call_tool(&router, "update_switch", arguments)
+        .await
+        .unwrap();
+
+    let uri = "/api/v1/switches/boiler";
+    let (status, body) = call_api(&router, "PUT", uri, r#"{"on": true}"#).await;
+    let text = call_tool(&router, "set_switch", on).await.unwrap_err();
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body, "switch \"boiler\" is disabled");
+    assert_eq!(text, body);
+    assert_eq!(switches(&router).await[0]["on"], false);
 }

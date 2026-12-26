@@ -21,3 +21,24 @@ power_watts = 12
 power_multiplier = 6
 # Optional note, also with many lines
 note = "GU10, 3000 K"
+
+[[switches]]
+id = "office_heating"
+name = "Ogrzewanie"
+# Optional
+area = "Gabinet"
+# False keeps the switch off and blocks its control.
+enabled = true
+output = 12
+# Optional times in minutes. Without them the switch only turns on and off on
+# request. A request to turn on is valid for this time, and a new one starts the
+# time again.
+request_valid_minutes = 15
+# Optional longest time on, also when new requests come, and the pause after it.
+# They must be set together.
+max_on_minutes = 30
+pause_minutes = 15
+# Optional power in watts, with an optional multiplier as in a light
+power_watts = 1010
+# Optional note, also with many lines
+note = "Folia pod deską"

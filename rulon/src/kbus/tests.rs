@@ -2,7 +2,7 @@ use rstest::rstest;
 use tokio::{sync::mpsc::unbounded_channel, time::timeout};
 
 use super::*;
-use crate::config::{DevicesConfig, LightConfig};
+use crate::config::{DevicesConfig, LightConfig, SwitchConfig};
 
 const PRESS: Command = Command::SetInput {
     number: 13,
@@ -86,28 +86,51 @@ fn light(id: &str, output: usize, input: Option<usize>) -> LightConfig {
 async fn output_of_a_device_ignores_requests_for_free_outputs() {
     let set = |number, value| Command::SetFreeOutput { number, value };
     let replace = |lights| {
-        let config = Arc::new(DevicesConfig { lights });
+        let config = Arc::new(DevicesConfig {
+            lights,
+            switches: vec![SwitchConfig {
+                id: "heating".to_owned(),
+                name: "Heating".to_owned(),
+                area: None,
+                enabled: true,
+                output: 4,
+                request_valid_minutes: None,
+                max_on_minutes: None,
+                pause_minutes: None,
+                power_watts: None,
+                power_multiplier: None,
+                note: None,
+            }],
+        });
         Command::ReplaceDevices(Devices::new(config))
     };
     let turn_on = |id: &str| Command::SetLight {
         id: id.to_owned(),
         on: true,
     };
+    let turn_on_heating = Command::SetSwitch {
+        id: "heating".to_owned(),
+        on: true,
+    };
     // Each step runs in a separate cycle. Commands in one step run in order.
     let steps = [
         (vec![set(1, true), set(2, true), set(90, true)], vec![1, 2]),
-        // The request was sent before the light, but runs after it.
+        // The last requests were sent before the devices, but run after them.
         (
             vec![
                 set(1, false),
                 replace(vec![light("desk", 1, None)]),
                 set(1, true),
+                set(4, true),
             ],
             vec![2],
         ),
-        (vec![turn_on("desk")], vec![1, 2]),
-        (vec![set(1, false), set(3, true)], vec![1, 2, 3]),
-        (vec![Command::TurnOffFreeOutputs], vec![1]),
+        (vec![turn_on("desk"), turn_on_heating], vec![1, 2, 4]),
+        (
+            vec![set(1, false), set(4, false), set(3, true)],
+            vec![1, 2, 3, 4],
+        ),
+        (vec![Command::TurnOffFreeOutputs], vec![1, 4]),
     ];
     let (command_tx, command_rx) = unbounded_channel();
     let (snapshot_tx, mut snapshots) = unbounded_channel();
@@ -187,6 +210,7 @@ async fn button_and_commands_apply_in_order(#[case] commands: &[Command], #[case
             power_multiplier: None,
             note: None,
         }],
+        ..DevicesConfig::default()
     };
     let (command_tx, command_rx) = unbounded_channel();
     let (snapshot_tx, mut snapshots) = unbounded_channel();

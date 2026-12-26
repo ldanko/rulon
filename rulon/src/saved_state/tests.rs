@@ -10,7 +10,11 @@ use tokio::{
 };
 
 use super::*;
-use crate::{config::LightConfig, kbus::Snapshot};
+use crate::{
+    config::{LightConfig, SwitchConfig},
+    devices::switches::Switches,
+    kbus::Snapshot,
+};
 
 const SAVED_AT: u64 = 1_800_000_000;
 
@@ -48,6 +52,7 @@ fn light_returns_after_an_allowed_outage(
     };
     let devices = DevicesConfig {
         lights: vec![light(3, max_outage_minutes)],
+        ..DevicesConfig::default()
     };
     let mut outputs = bitbox![u8, Lsb0; 0; 8];
     let now = UNIX_EPOCH + Duration::from_secs(SAVED_AT.checked_add_signed(outage).unwrap());
@@ -61,13 +66,27 @@ fn light_returns_after_an_allowed_outage(
 fn only_enabled_lights_that_were_on_return() {
     let state = SavedState {
         saved_at: SAVED_AT,
-        // Output 5 belongs to no light and output 90 does not exist.
-        outputs_on: vec![1, 2, 5, 90],
+        // Output 4 belongs to a switch, output 5 to no device and output 90 does
+        // not exist.
+        outputs_on: vec![1, 2, 4, 5, 90],
     };
     let mut disabled = light(2, None);
     disabled.enabled = false;
     let devices = DevicesConfig {
         lights: vec![light(1, None), disabled, light(3, None)],
+        switches: vec![SwitchConfig {
+            id: "heating".to_owned(),
+            name: "Heating".to_owned(),
+            area: None,
+            enabled: true,
+            output: 4,
+            request_valid_minutes: None,
+            max_on_minutes: None,
+            pause_minutes: None,
+            power_watts: None,
+            power_multiplier: None,
+            note: None,
+        }],
     };
     let mut outputs = bitbox![u8, Lsb0; 0; 8];
 
@@ -129,6 +148,7 @@ impl Fixture {
         let directory = tempdir().unwrap();
         let devices = Arc::new(DevicesConfig {
             lights: vec![light(3, max_outage_minutes)],
+            ..DevicesConfig::default()
         });
         let (command_tx, _) = unbounded_channel();
         let (snapshot_tx, snapshots) = unbounded_channel();
@@ -180,6 +200,7 @@ fn snapshot(devices: &Arc<DevicesConfig>, inputs: &[usize], outputs: &[usize]) -
         inputs: image(inputs),
         outputs: image(outputs),
         devices: devices.clone(),
+        switches: Switches::default(),
     }
 }
 

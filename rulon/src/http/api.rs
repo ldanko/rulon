@@ -1,6 +1,6 @@
 //! JSON API and event stream
 
-use std::time::Duration;
+use std::{iter::repeat_with, time::Duration};
 
 use axum::{
     Json, Router,
@@ -8,26 +8,26 @@ use axum::{
     http::{StatusCode, header},
     response::{
         IntoResponse, Response,
-        sse::{Event, KeepAlive, Sse},
+        sse::{Event, Sse},
     },
     routing::{get, put},
 };
-use serde::{Deserialize, Serialize};
-use tokio_stream::{Stream, StreamExt};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tokio_stream::{Stream, StreamExt, iter};
 
 use crate::{
     app::{App, AppError},
-    config::LightConfig,
-    http::{Bit, Image, IoModules, Lights},
+    config::{DeviceConfig, LightConfig, SwitchConfig},
+    http::{Bit, Image, IoModules, Lights, Switches},
 };
 
-/// How often an idle event stream sends `ping`. The panel uses it to detect
-/// a lost connection.
+/// How often an event stream sends `ping`, whatever else it sends. The panel
+/// uses it to detect a lost connection.
 const PING_INTERVAL: Duration = Duration::from_secs(5);
 
-/// Requested state of a light.
+/// Requested state of a light or a switch.
 #[derive(Debug, Deserialize)]
-struct LightRequest {
+struct OnRequest {
     on: bool,
 }
 
@@ -37,10 +37,10 @@ impl IntoResponse for AppError {
             AppError::InvalidSetting(invalid) => {
                 return (StatusCode::UNPROCESSABLE_ENTITY, Json(invalid)).into_response();
             }
-            AppError::UnknownInput(_) | AppError::UnknownOutput(_) | AppError::UnknownLight(_) => {
-                StatusCode::NOT_FOUND
-            }
-            AppError::DisabledLight(_) => StatusCode::CONFLICT,
+            AppError::UnknownInput(_)
+            | AppError::UnknownOutput(_)
+            | AppError::UnknownDevice { .. } => StatusCode::NOT_FOUND,
+            AppError::DisabledDevice { .. } | AppError::PausedSwitch(_) => StatusCode::CONFLICT,
             AppError::InvalidDeviceFile(_) => StatusCode::UNPROCESSABLE_ENTITY,
             AppError::Save(_) => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::Stopped => StatusCode::SERVICE_UNAVAILABLE,
@@ -79,42 +79,53 @@ async fn output(State(app): State<App>, Path(number): Path<usize>) -> Result<Jso
 }
 
 async fn lights(State(app): State<App>) -> Json<Lights> {
-    Json(Lights {
-        lights: app.lights().collect(),
-    })
+    Json(Lights::new(&app))
 }
 
 async fn set_light(
     State(app): State<App>,
     Path(id): Path<String>,
-    Json(LightRequest { on }): Json<LightRequest>,
+    Json(OnRequest { on }): Json<OnRequest>,
 ) -> Result<StatusCode, AppError> {
     app.set_light(&id, on)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn add_light(
-    State(app): State<App>,
-    Json(light): Json<LightConfig>,
-) -> Result<StatusCode, AppError> {
-    app.add_light(light).await?;
-    Ok(StatusCode::CREATED)
+async fn switches(State(app): State<App>) -> Json<Switches> {
+    Json(Switches::new(&app))
 }
 
-async fn update_light(
+async fn set_switch(
     State(app): State<App>,
     Path(id): Path<String>,
-    Json(light): Json<LightConfig>,
+    Json(OnRequest { on }): Json<OnRequest>,
 ) -> Result<StatusCode, AppError> {
-    app.update_light(id, light).await?;
+    app.set_switch(&id, on)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn delete_light(
+async fn add_device<D: DeviceConfig + DeserializeOwned>(
+    State(app): State<App>,
+    Json(device): Json<D>,
+) -> Result<StatusCode, AppError> {
+    app.add_device(device).await?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn update_device<D: DeviceConfig + DeserializeOwned>(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(device): Json<D>,
+) -> Result<StatusCode, AppError> {
+    app.update_device(id, device).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_device<D: DeviceConfig>(
     State(app): State<App>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, AppError> {
-    app.delete_light(id).await?;
+    app.delete_device::<D>(id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -159,21 +170,20 @@ where
     })
 }
 
-/// Sends all modules, inputs, outputs and lights after connecting. Later sends
-/// the whole group in which something has changed. A slow client skips
-/// intermediate states.
+/// Sends all modules, inputs, outputs, lights and switches after connecting.
+/// Later sends the whole group in which something has changed. A slow client
+/// skips intermediate states.
 async fn events(State(app): State<App>) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
     let modules = state_events(app.clone(), "modules", |app| IoModules::new(app.rail()));
     let inputs = state_events(app.clone(), "input", |app| Image(app.inputs()));
     let outputs = state_events(app.clone(), "output", |app| Image(app.outputs()));
-    let lights = state_events(app, "lights", |app| Lights {
-        lights: app.lights().collect(),
-    });
-    Sse::new(modules.merge(inputs).merge(outputs).merge(lights)).keep_alive(
-        KeepAlive::new()
-            .interval(PING_INTERVAL)
-            .event(Event::default().event("ping").data("")),
-    )
+    let lights = state_events(app.clone(), "lights", Lights::new);
+    let switches = state_events(app, "switches", Switches::new);
+    // `KeepAlive` of axum would wait with `ping` until there are no other events.
+    let pings =
+        iter(repeat_with(|| Ok(Event::default().event("ping").data("")))).throttle(PING_INTERVAL);
+    let channels = modules.merge(inputs).merge(outputs);
+    Sse::new(channels.merge(lights).merge(switches).merge(pings))
 }
 
 /// Creates the routes of the API.
@@ -185,9 +195,30 @@ pub fn router() -> Router<App> {
         .route("/api/v1/io/input/{number}", get(input).put(set_input))
         .route("/api/v1/io/output", get(outputs))
         .route("/api/v1/io/output/{number}", get(output))
-        .route("/api/v1/lights", get(lights).post(add_light))
-        .route("/api/v1/lights/{id}", put(set_light).delete(delete_light))
-        .route("/api/v1/lights/{id}/config", put(update_light))
+        .route(
+            "/api/v1/lights",
+            get(lights).post(add_device::<LightConfig>),
+        )
+        .route(
+            "/api/v1/lights/{id}",
+            put(set_light).delete(delete_device::<LightConfig>),
+        )
+        .route(
+            "/api/v1/lights/{id}/config",
+            put(update_device::<LightConfig>),
+        )
+        .route(
+            "/api/v1/switches",
+            get(switches).post(add_device::<SwitchConfig>),
+        )
+        .route(
+            "/api/v1/switches/{id}",
+            put(set_switch).delete(delete_device::<SwitchConfig>),
+        )
+        .route(
+            "/api/v1/switches/{id}/config",
+            put(update_device::<SwitchConfig>),
+        )
         .route(
             "/api/v1/devices.toml",
             get(device_file).put(replace_device_file),

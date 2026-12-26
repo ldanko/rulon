@@ -2,8 +2,9 @@
 
 Home automation application for the WAGO PFC200. This first version shows the
 live state of all digital channels in a web panel, a JSON API and an MCP
-server, and controls lights with push buttons and from Home Assistant. Other
-channels work over MQTT like in the old bridge.
+server, and controls lights with push buttons and from Home Assistant. Switches,
+such as heating circuits, work through the API and MCP, not yet in the panel and
+in Home Assistant. Other channels work over MQTT like in the old bridge.
 
 Rulon replaces [kbus_mqtt_bridge](../kbus_mqtt_bridge/). Only one process can use
 K-Bus, so the two cannot run on a controller at the same time. At startup Rulon
@@ -135,16 +136,18 @@ Devices are in a separate file, by default `devices.toml` in the working
 directory. Set another path with `devices` in the configuration. Without the
 file there are no devices. See the [example](devices.toml).
 
-Add, edit and delete lights in the panel, through the API or with MCP. Rulon
-checks a change, saves the whole file and applies it without a restart. Other
-lights keep working. An output that no light uses anymore is turned off. The
+Add, edit and delete lights in the panel, through the API or with MCP, and
+switches through the API or with MCP. Rulon checks a change, saves the whole file
+and applies it without a restart. Other devices keep working. An output that no
+device uses anymore is turned off. The
 user running Rulon needs write access to the directory of the file.
 
 Saving removes comments from the file. Stop Rulon before editing the file by
 hand, because the next change in the panel overwrites it.
 
-The same rules apply to the file and to changes. Two lights cannot have the same
-`id` or output, the channels must exist and names cannot be empty. An `id`
+The same rules apply to the file and to changes. Two devices cannot have the same
+output, two devices of one class cannot have the same `id`, the channels must
+exist and names cannot be empty. An `id`
 consists of lowercase letters `a-z`, digits and single underscores between
 them, like an entity ID in Home Assistant. Several lights may share an input.
 Rulon refuses to start with an invalid file.
@@ -153,16 +156,50 @@ A light with an `input` toggles when the push button on it is pressed. Holding
 and releasing the button has no effect, and neither has a button that is held
 during startup.
 
-Set `enabled` to `false` to disable a light for some time, for example during
-work on Home Assistant. The light turns off and ignores its button and all
-requests, also after a restart. It keeps its configuration and channels, so the
+Set `enabled` to `false` to disable a device for some time, for example during
+work on Home Assistant. It turns off and ignores its button and all requests,
+also after a restart. It keeps its configuration and channels, so the
 [legacy MQTT topics](#topics-of-the-old-bridge) do not control them. After it is
-enabled again, the light starts turned off. This does not replace cutting the
+enabled again, it starts turned off. This does not replace cutting the
 power during work in the cabinet.
 
 Write in `note` anything worth remembering about the light, such as the type of
 its bulbs or the number of its cable. The panel shows it when the light is
 edited. It is not sent to Home Assistant.
+
+### Switches
+
+A switch controls one output, for example a heating circuit. Without additional
+settings it only turns on and off on request. Three optional times in minutes
+turn it off without any request. Rulon measures them by itself, so they work also
+without Home Assistant and the broker.
+
+- `request_valid_minutes`: a request to turn on is valid for this time. Each new
+  one starts the time again, and without it the switch turns off. Set it for
+  heating controlled by a thermostat that repeats its requests. The thermostat
+  must do it clearly more often, for example every 5 minutes with 15 minutes
+  here. Otherwise the relay switches needlessly and `max_on_minutes` starts from
+  the beginning each time.
+- `max_on_minutes`: the longest time on, counted from the moment when the switch
+  turned on. New requests do not extend it. Set it for heating under a wooden
+  floor, because a thermostat with a broken sensor may repeat its requests
+  forever.
+- `pause_minutes`: how long the switch stays off after `max_on_minutes`. It
+  rejects every request to turn on during that time and needs a new one later.
+  The two times must be set together.
+
+The times are the same for requests from every source. Turning the switch off by
+hand starts no pause, and turning it on again starts the longest time from the
+beginning.
+
+A change of the configuration does not start the times again, as long as the
+switch stays on the same output. New times apply at once. A new switch always
+starts turned off, also on an output that was on. After a restart all switches
+are off and wait for a new request, also if they were paused.
+
+There are two exceptions. Disabling a switch ends its times and its pause. In an
+uploaded [device file](#backup), a switch on the output of another switch takes
+over its state and times.
 
 ### Backup
 
@@ -171,7 +208,7 @@ devices, download `devices.toml` in **Settings** in the panel. To restore them,
 upload the file there. On a new controller
 [install Rulon](#installing-on-the-pfc200) first.
 
-The uploaded file replaces all devices without a restart. Lights that are not in
+The uploaded file replaces all devices without a restart. Devices that are not in
 it are deleted, also from Home Assistant. A light with another ID than now is
 a [new one](#changing-the-id-of-a-light) for Home Assistant. An invalid file
 changes nothing.
@@ -193,7 +230,8 @@ longer than it was.
 
 If the clock went back during the outage, its length is unknown and lights with
 a limit stay off. Without the file, or if it is damaged, all lights start turned
-off. Other outputs are off until the broker sends their retained messages.
+off. Switches are off until a new request, and outputs that no device uses until
+the broker sends their retained messages.
 
 ### Logging
 
@@ -298,22 +336,22 @@ its device name and the MAC address of the controller.
 | `/input/{number}` | Rulon publishes `true` or `false` when an input changes, with QoS 1 and without retain |
 | `/output/{number}` | Rulon sets the output. It accepts `true`, `on`, `ON` or the byte `0x01`, and `false`, `off`, `OFF` or the byte `0x00` |
 
-These topics work only for channels that no light uses. Rulon does not publish
-an input of a light and ignores messages for its output, also retained ones. An
+These topics work only for channels that no device uses. Rulon does not publish
+an input of a device and ignores messages for its output, also retained ones. An
 input changed in the panel, API or MCP is published like a change of its switch.
 The broker skips messages over 10 KiB for Rulon, so they do not appear in the
 log.
 
-After a light is deleted or moved to another output, these topics control its
+After a device is deleted or moved to another output, these topics control its
 previous output again. The output is turned off, but if the broker has an old
 retained message for it, the output may turn on at the next connection. Remove
 that message from the broker or send a new one.
 
 After connecting, Rulon publishes `true` for each active input, and retained
 messages set the outputs. When the connection is lost, Rulon turns off all
-outputs that no light uses, because nothing else can control them. Lights keep
-their state and work without the broker. Changes of inputs from that time are
-not published later.
+outputs that no device uses, because nothing else can control them. Lights and
+switches keep their state and work without the broker. Changes of inputs from
+that time are not published later.
 
 The bridge also has the topics `status` and `heartbeat`. Rulon does not.
 
@@ -348,17 +386,23 @@ The server has no login. Access to it is controlled by the network.
 | `PUT /api/v1/lights/{id}` | Turns a light on or off, body `{"on": true}` |
 | `PUT /api/v1/lights/{id}/config` | Replaces the configuration of a light, which may change its `id` |
 | `DELETE /api/v1/lights/{id}` | Deletes a light |
+| `GET /api/v1/switches` | Configuration and state of all switches |
+| `POST /api/v1/switches` | Adds a switch |
+| `PUT /api/v1/switches/{id}` | Turns a switch on or off, body `{"on": true}` |
+| `PUT /api/v1/switches/{id}/config` | Replaces the configuration of a switch |
+| `DELETE /api/v1/switches/{id}` | Deletes a switch |
 | `GET /api/v1/devices.toml` | Device file with the configuration of all devices |
 | `PUT /api/v1/devices.toml` | Replaces all devices with those from the file in the body |
-| `GET /api/v1/events` | Server-sent events `modules`, `input`, `output` and `lights`, each with the full state after changes |
+| `GET /api/v1/events` | Server-sent events `modules`, `input`, `output`, `lights` and `switches`, each with the full state after changes |
 | `/mcp` | MCP server (Streamable HTTP) |
 
 The MCP server has the same operations, except for the event stream.
 `list_lights` and `set_light` control the lights. `add_light`, `update_light`
-and `delete_light` change their configuration. `get_device_file` and
-`replace_device_file` read and replace the whole device file. `list_io_modules`,
-`list_io_inputs`, `get_io_input`, `set_io_input`, `list_io_outputs` and
-`get_io_output` give access to raw I/O.
+and `delete_light` change their configuration. `list_switches`, `set_switch`,
+`add_switch`, `update_switch` and `delete_switch` do the same with switches.
+`get_device_file` and `replace_device_file` read and replace the whole device
+file. `list_io_modules`, `list_io_inputs`, `get_io_input`, `set_io_input`,
+`list_io_outputs` and `get_io_output` give access to raw I/O.
 
 The configuration of a light has the same fields as the device file. `area`,
 `input`, `max_outage_minutes`, `power_watts`, `power_multiplier` and `note` are
@@ -368,6 +412,21 @@ optional:
 {"id": "office_main", "name": "Main", "area": "Office", "enabled": true, "output": 50, "input": 13, "max_outage_minutes": 60, "power_watts": 12, "power_multiplier": 6, "note": "GU10, 3000 K"}
 ```
 
+A switch has the optional fields `area`, `request_valid_minutes`,
+`max_on_minutes`, `pause_minutes`, `power_watts`, `power_multiplier` and `note`:
+
+```json
+{"id": "office_heating", "name": "Heating", "area": "Office", "enabled": true, "output": 12, "request_valid_minutes": 15, "max_on_minutes": 30, "pause_minutes": 15, "power_watts": 1010}
+```
+
+Its state also has `turns_off`, with the time and the reason (`request_expired`
+or `limit`), and `paused_until`. They are null when they do not apply. Times are
+in seconds since the start of 1970, UTC:
+
+```json
+{"on": true, "turns_off": {"at": 1798375800, "reason": "limit"}, "paused_until": null}
+```
+
 A change replaces the whole configuration, so an optional field that is missing
 in the request loses its value.
 
@@ -375,13 +434,14 @@ An invalid setting gives status 422 and the reason. `code` is `invalid`,
 `missing` for a channel that does not exist, or `taken`:
 
 ```json
-{"field": "output", "code": "taken", "message": "light \"desk\": output 50 belongs to \"office_main\""}
+{"field": "output", "code": "taken", "message": "light \"desk\": output 50 belongs to light \"office_main\""}
 ```
 
 A device file with a syntax error or an unknown field gives status 422 and the
 reason as text.
 
-A request to turn a disabled light on or off gives status 409.
+A request to turn a disabled light or switch on or off gives status 409, and so
+does a request to turn on a switch during its pause.
 
 A client changes an input as if its switch had changed. This works the same on
 the PFC200 and on the host. The state stays until the switch changes or a client

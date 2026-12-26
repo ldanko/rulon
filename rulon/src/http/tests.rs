@@ -1,13 +1,20 @@
-use axum::body::to_bytes;
+use std::time::{Duration, Instant};
+
+use axum::body::{Body, to_bytes};
 use kbus::{Module, bitvec::prelude::*};
 use rstest::rstest;
 use serde_json::{Value, from_str, json};
-use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::{
+    sync::mpsc::{UnboundedReceiver, unbounded_channel},
+    time::{self, sleep, timeout_at},
+};
+use tokio_stream::StreamExt;
 use tower::ServiceExt;
 
 use super::*;
 use crate::{
-    config::{DevicesConfig, LightConfig},
+    config::{DevicesConfig, LightConfig, SwitchConfig},
+    devices::Devices,
     kbus::{Command, Snapshot},
 };
 
@@ -60,10 +67,18 @@ fn rail() -> Rail {
     .unwrap()
 }
 
-/// Creates the routes of an application with three inputs, three outputs and
-/// a light on output 2. Returns also the requests sent to the K-Bus loop.
+/// Creates the routes of an application with three inputs, three outputs,
+/// a light on output 2 and a switch on output 0. Returns also the requests sent
+/// to the K-Bus loop.
 async fn application() -> (Router, UnboundedReceiver<Command>) {
-    let devices = DevicesConfig {
+    application_with(|_| {}).await
+}
+
+/// Creates the same application after a change of the devices.
+async fn application_with(
+    change: impl FnOnce(&mut Devices),
+) -> (Router, UnboundedReceiver<Command>) {
+    let devices = Arc::new(DevicesConfig {
         lights: vec![LightConfig {
             id: "desk".to_owned(),
             name: "Desk".to_owned(),
@@ -76,14 +91,30 @@ async fn application() -> (Router, UnboundedReceiver<Command>) {
             power_multiplier: None,
             note: None,
         }],
-    };
+        switches: vec![SwitchConfig {
+            id: "office_heating".to_owned(),
+            name: "Heating".to_owned(),
+            area: None,
+            enabled: true,
+            output: 0,
+            request_valid_minutes: Some(15),
+            max_on_minutes: Some(30),
+            pause_minutes: Some(15),
+            power_watts: None,
+            power_multiplier: None,
+            note: None,
+        }],
+    });
+    let mut running = Devices::new(devices.clone());
+    change(&mut running);
     let (command_tx, commands) = unbounded_channel();
     let (snapshot_tx, snapshots) = unbounded_channel();
     snapshot_tx
         .send(Snapshot {
             inputs: bitbox![u8, Lsb0; 0, 1, 0],
             outputs: bitbox![u8, Lsb0; 0, 0, 1],
-            devices: Arc::new(devices),
+            switches: running.switches().clone(),
+            devices,
         })
         .unwrap();
     let app = App::start(rail(), "devices.toml".into(), command_tx, snapshots)
@@ -158,6 +189,14 @@ async fn call_tool(router: &Router, name: &str, arguments: Value) -> Result<Stri
         {"id": "desk", "name": "Desk", "area": null, "enabled": true, "output": 2, "input": null, "max_outage_minutes": null, "power_watts": null, "power_multiplier": null, "note": null, "on": true}
     ]})
 )]
+#[case::switches(
+    "switches",
+    "list_switches",
+    json!({}),
+    json!({"switches": [
+        {"id": "office_heating", "name": "Heating", "area": null, "enabled": true, "output": 0, "request_valid_minutes": 15, "max_on_minutes": 30, "pause_minutes": 15, "power_watts": null, "power_multiplier": null, "note": null, "on": false, "turns_off": null, "paused_until": null}
+    ]})
+)]
 #[tokio::test]
 async fn api_and_mcp_return_the_same_state(
     #[case] path: &str,
@@ -190,6 +229,13 @@ async fn api_and_mcp_return_the_same_state(
     json!({"id": "desk", "on": false}),
     Command::SetLight { id: "desk".to_owned(), on: false }
 )]
+#[case::switch(
+    "switches/office_heating",
+    r#"{"on": true}"#,
+    "set_switch",
+    json!({"id": "office_heating", "on": true}),
+    Command::SetSwitch { id: "office_heating".to_owned(), on: true }
+)]
 #[tokio::test]
 async fn api_and_mcp_send_the_same_command(
     #[case] path: &str,
@@ -212,6 +258,7 @@ async fn api_and_mcp_send_the_same_command(
 #[case::unknown_input("PUT", "io/input/3", "1", StatusCode::NOT_FOUND)]
 #[case::unknown_output("GET", "io/output/3", "", StatusCode::NOT_FOUND)]
 #[case::unknown_light("PUT", "lights/hall", r#"{"on": true}"#, StatusCode::NOT_FOUND)]
+#[case::unknown_switch("PUT", "switches/desk", r#"{"on": true}"#, StatusCode::NOT_FOUND)]
 #[case::invalid_value("PUT", "io/input/0", "2", StatusCode::UNPROCESSABLE_ENTITY)]
 #[case::stopped_loop("PUT", "io/input/0", "1", StatusCode::SERVICE_UNAVAILABLE)]
 #[tokio::test]
@@ -227,6 +274,88 @@ async fn api_reports_failed_requests(
     let (status, _) = call_api(&router, method, &format!("/api/v1/{path}"), body).await;
 
     assert_eq!(status, expected);
+}
+
+#[tokio::test]
+async fn paused_switch_rejects_only_requests_to_turn_on() {
+    let start = Instant::now();
+    let (router, mut commands) = application_with(|devices| {
+        let mut outputs = bitbox![u8, Lsb0; 0; 3];
+        // Repeated requests keep the switch on until its limit of 30 minutes.
+        for minute in [0, 10, 20, 30] {
+            let now = start + Duration::from_secs(minute * 60);
+            devices.update(now, bits![u8, Lsb0; 0; 3], &mut outputs);
+            devices.set_switch("office_heating", true, now, &mut outputs);
+        }
+    })
+    .await;
+    let uri = "/api/v1/switches/office_heating";
+    let request = |on| json!({"id": "office_heating", "on": on});
+
+    let (_, state) = call_api(&router, "GET", "/api/v1/switches", "").await;
+    let (status, body) = call_api(&router, "PUT", uri, r#"{"on": true}"#).await;
+    let text = call_tool(&router, "set_switch", request(true)).await;
+
+    let state = &from_str::<Value>(&state).unwrap()["switches"][0];
+    assert_eq!(
+        (&state["on"], &state["turns_off"]),
+        (&json!(false), &json!(null))
+    );
+    assert!(state["paused_until"].is_u64());
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body,
+        "switch \"office_heating\" is paused after reaching its longest time on"
+    );
+    assert_eq!(text, Err(body));
+    assert!(commands.try_recv().is_err());
+
+    let (status, _) = call_api(&router, "PUT", uri, r#"{"on": false}"#).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test(start_paused = true)]
+async fn changes_do_not_delay_the_ping() {
+    let (command_tx, _commands) = unbounded_channel();
+    let (snapshot_tx, snapshots) = unbounded_channel();
+    let send = move |input| {
+        snapshot_tx.send(Snapshot {
+            inputs: bitbox![u8, Lsb0; input; 3],
+            outputs: bitbox![u8, Lsb0; 0; 3],
+            devices: Arc::default(),
+            switches: Devices::new(Arc::default()).switches().clone(),
+        })
+    };
+    send(0).unwrap();
+    let app = App::start(rail(), "devices.toml".into(), command_tx, snapshots)
+        .await
+        .unwrap();
+    let request: Request = Request::builder()
+        .uri("/api/v1/events")
+        .header(header::HOST, "localhost")
+        .body(Body::empty())
+        .unwrap();
+    let response = router(app, Vec::new()).oneshot(request).await.unwrap();
+    let mut events = response.into_body().into_data_stream();
+    let start = time::Instant::now();
+    let end = start + Duration::from_secs(21);
+    tokio::spawn(async move {
+        let mut input = 0;
+        loop {
+            sleep(Duration::from_secs(3)).await;
+            input = 1 - input;
+            send(input).unwrap();
+        }
+    });
+
+    let mut pings = Vec::new();
+    while let Ok(event) = timeout_at(end, events.next()).await {
+        if event.unwrap().unwrap().starts_with(b"event: ping") {
+            pings.push(start.elapsed().as_secs());
+        }
+    }
+
+    assert_eq!(pings, [0, 5, 10, 15, 20]);
 }
 
 #[tokio::test]

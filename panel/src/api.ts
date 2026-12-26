@@ -129,7 +129,7 @@ async function request(
   }
 }
 
-// The server sends a ping after 5 seconds without changes (PING_INTERVAL in
+// The server sends a ping every 5 seconds (PING_INTERVAL in
 // rulon/src/http/api.rs). Two missed pings mean a lost connection.
 const TIMEOUT_MS = 12_000;
 // Delay before reconnecting after an error

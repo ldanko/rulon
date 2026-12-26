@@ -4,6 +4,7 @@ use kbus::bitvec::prelude::*;
 use tokio::{pin, sync::mpsc::unbounded_channel, time::timeout};
 
 use super::*;
+use crate::devices::switches::Switches;
 
 /// Creates a state in which only one input is on.
 fn snapshot(input: usize) -> Snapshot {
@@ -13,6 +14,7 @@ fn snapshot(input: usize) -> Snapshot {
         inputs,
         outputs: ProcessData::default(),
         devices: Arc::default(),
+        switches: Switches::default(),
     }
 }
 

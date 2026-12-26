@@ -3,7 +3,11 @@
 //! The API and MCP use the same operations. This module exchanges messages
 //! with the K-Bus thread and shares no lock with it.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::Arc,
+    time::{Instant, SystemTime},
+};
 
 use kbus::{ProcessData, Rail};
 use thiserror::Error;
@@ -23,8 +27,8 @@ use tokio_stream::{
 use tracing::error;
 
 use crate::{
-    config::{DevicesConfig, InvalidSetting, LightConfig},
-    devices::{Devices, lights::LightState},
+    config::{DeviceConfig, DevicesConfig, InvalidSetting, LightConfig, SwitchConfig},
+    devices::{Devices, lights::LightState, switches::SwitchState},
     kbus::{Command, Snapshot},
 };
 
@@ -44,12 +48,26 @@ pub enum AppError {
     /// The rail has no output with this number.
     #[error("output {0} does not exist")]
     UnknownOutput(usize),
-    /// No light has this identifier.
-    #[error("light {0:?} does not exist")]
-    UnknownLight(String),
-    /// The light is disabled in its configuration and cannot be controlled.
-    #[error("light {0:?} is disabled")]
-    DisabledLight(String),
+    /// The class has no device with this identifier.
+    #[error("{class} {id:?} does not exist")]
+    UnknownDevice {
+        /// Name of the class
+        class: &'static str,
+        /// Requested identifier
+        id: String,
+    },
+    /// The device is disabled in its configuration and cannot be controlled.
+    #[error("{class} {id:?} is disabled")]
+    DisabledDevice {
+        /// Name of the class
+        class: &'static str,
+        /// Identifier of the device
+        id: String,
+    },
+    /// The switch has reached the longest time on and cannot turn on until its
+    /// pause ends.
+    #[error("switch {0:?} is paused after reaching its longest time on")]
+    PausedSwitch(String),
     /// A setting of a device breaks a rule.
     #[error(transparent)]
     InvalidSetting(#[from] InvalidSetting),
@@ -64,13 +82,27 @@ pub enum AppError {
     Stopped,
 }
 
-/// Returns the position of a light in the configuration.
-fn find_light(devices: &DevicesConfig, id: &str) -> Result<usize, AppError> {
-    devices
-        .lights
+/// Returns the position of a device in the list of its class.
+fn find<D: DeviceConfig>(devices: &DevicesConfig, id: &str) -> Result<usize, AppError> {
+    D::list(devices)
         .iter()
-        .position(|light| light.id == id)
-        .ok_or_else(|| AppError::UnknownLight(id.to_owned()))
+        .position(|device| device.settings().id == id)
+        .ok_or_else(|| AppError::UnknownDevice {
+            class: D::CLASS,
+            id: id.to_owned(),
+        })
+}
+
+/// Checks that a device exists and is not disabled.
+fn check_enabled<D: DeviceConfig>(devices: &DevicesConfig, id: &str) -> Result<(), AppError> {
+    let index = find::<D>(devices, id)?;
+    if D::list(devices)[index].settings().enabled {
+        return Ok(());
+    }
+    Err(AppError::DisabledDevice {
+        class: D::CLASS,
+        id: id.to_owned(),
+    })
 }
 
 /// Access to the latest state and to the operations of the application.
@@ -234,61 +266,93 @@ impl App {
     /// Returns an error if the light does not exist or is disabled, or the loop
     /// has stopped.
     pub fn set_light(&self, id: &str, on: bool) -> Result<(), AppError> {
-        let devices = self.state.borrow().devices.clone();
-        if !devices.lights[find_light(&devices, id)?].enabled {
-            return Err(AppError::DisabledLight(id.to_owned()));
-        }
+        check_enabled::<LightConfig>(&self.state.borrow().devices, id)?;
         self.send(Command::SetLight {
             id: id.to_owned(),
             on,
         })
     }
 
-    /// Adds a light, saves it and starts to control it.
+    /// Returns the state of all switches at the time of the call.
+    pub fn switches(&self) -> impl Iterator<Item = SwitchState> + use<> {
+        // A borrow kept by the iterator would block newer states.
+        let state = self.state.borrow().clone();
+        let (now, time) = (Instant::now(), SystemTime::now());
+        (0..state.devices.switches.len()).map(move |index| {
+            SwitchState::new(&state.devices.switches[index], &state.switches, now, time)
+        })
+    }
+
+    /// Requests to turn a switch on or off. A request to turn on also extends
+    /// the time of a switch that is already on, if its requests expire.
+    ///
+    /// The new state is visible after the next bus cycle.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the switch does not exist or is disabled, it should
+    /// turn on during its pause, or the loop has stopped.
+    pub fn set_switch(&self, id: &str, on: bool) -> Result<(), AppError> {
+        let state = self.state.borrow().clone();
+        check_enabled::<SwitchConfig>(&state.devices, id)?;
+        if on && state.switches.paused_until(id).is_some() {
+            return Err(AppError::PausedSwitch(id.to_owned()));
+        }
+        self.send(Command::SetSwitch {
+            id: id.to_owned(),
+            on,
+        })
+    }
+
+    /// Adds a device, saves it and starts to control it.
     ///
     /// # Errors
     ///
     /// Returns an error if a setting is invalid, the file cannot be saved or
     /// the loop has stopped.
-    pub async fn add_light(&self, light: LightConfig) -> Result<(), AppError> {
+    pub async fn add_device<D: DeviceConfig>(&self, device: D) -> Result<(), AppError> {
         self.change_devices(move |devices, input_bits, output_bits| {
-            light.check(&devices.lights, input_bits, output_bits)?;
-            devices.lights.push(light);
+            device.check(devices, input_bits, output_bits)?;
+            D::list_mut(devices).push(device);
             Ok(())
         })
         .await
     }
 
-    /// Replaces the configuration of a light, saves it and applies it.
+    /// Replaces the configuration of a device, saves it and applies it.
     ///
-    /// The light keeps its state, unless it moves to another output or is
+    /// The device keeps its state, unless it moves to another output or is
     /// disabled. The previous output is then turned off.
     ///
     /// # Errors
     ///
-    /// Returns an error if the light does not exist, a setting is invalid, the
+    /// Returns an error if the device does not exist, a setting is invalid, the
     /// file cannot be saved or the loop has stopped.
-    pub async fn update_light(&self, id: String, light: LightConfig) -> Result<(), AppError> {
+    pub async fn update_device<D: DeviceConfig>(
+        &self,
+        id: String,
+        device: D,
+    ) -> Result<(), AppError> {
         self.change_devices(move |devices, input_bits, output_bits| {
-            let index = find_light(devices, &id)?;
-            devices.lights.remove(index);
-            light.check(&devices.lights, input_bits, output_bits)?;
-            devices.lights.insert(index, light);
+            let index = find::<D>(devices, &id)?;
+            D::list_mut(devices).remove(index);
+            device.check(devices, input_bits, output_bits)?;
+            D::list_mut(devices).insert(index, device);
             Ok(())
         })
         .await
     }
 
-    /// Deletes a light, saves the change and turns the output off.
+    /// Deletes a device, saves the change and turns the output off.
     ///
     /// # Errors
     ///
-    /// Returns an error if the light does not exist, the file cannot be saved
+    /// Returns an error if the device does not exist, the file cannot be saved
     /// or the loop has stopped.
-    pub async fn delete_light(&self, id: String) -> Result<(), AppError> {
+    pub async fn delete_device<D: DeviceConfig>(&self, id: String) -> Result<(), AppError> {
         self.change_devices(move |devices, _, _| {
-            let index = find_light(devices, &id)?;
-            devices.lights.remove(index);
+            let index = find::<D>(devices, &id)?;
+            D::list_mut(devices).remove(index);
             Ok(())
         })
         .await
@@ -303,7 +367,8 @@ impl App {
     /// them.
     ///
     /// Outputs that no device uses anymore are turned off. Other outputs keep
-    /// their state.
+    /// their state, except that a switch starts turned off on an output that had
+    /// no switch before.
     ///
     /// # Errors
     ///

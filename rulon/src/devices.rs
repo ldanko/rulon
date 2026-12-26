@@ -1,14 +1,15 @@
 //! Devices
 
-use std::{mem, sync::Arc};
+use std::{mem, sync::Arc, time::Instant};
 
 use kbus::ProcessDataView;
 
-use self::lights::Lights;
-use crate::config::{DevicesConfig, LightConfig};
+use self::{lights::Lights, switches::Switches};
+use crate::config::DevicesConfig;
 
 mod button;
 pub mod lights;
+pub mod switches;
 #[cfg(test)]
 mod tests;
 
@@ -17,6 +18,7 @@ mod tests;
 pub struct Devices {
     config: Arc<DevicesConfig>,
     lights: Lights,
+    switches: Switches,
 }
 
 impl Devices {
@@ -24,6 +26,7 @@ impl Devices {
     pub fn new(config: Arc<DevicesConfig>) -> Devices {
         Devices {
             lights: Lights::new(&config.lights),
+            switches: Switches::new(&config.switches),
             config,
         }
     }
@@ -33,15 +36,32 @@ impl Devices {
         &self.config
     }
 
+    /// Returns the switches with their state.
+    pub fn switches(&self) -> &Switches {
+        &self.switches
+    }
+
     /// Runs the logic of all devices on the current inputs and outputs.
-    pub fn update(&mut self, inputs: &ProcessDataView, outputs: &mut ProcessDataView) {
+    pub fn update(
+        &mut self,
+        now: Instant,
+        inputs: &ProcessDataView,
+        outputs: &mut ProcessDataView,
+    ) {
         self.lights.update(inputs, outputs);
+        self.switches.update(now, outputs);
     }
 
     /// Turns a light on or off. The identifier of an unknown or disabled light
     /// has no effect.
     pub fn set_light(&self, id: &str, on: bool, outputs: &mut ProcessDataView) {
         self.lights.set(id, on, outputs);
+    }
+
+    /// Turns a switch on or off. The identifier of an unknown or disabled switch
+    /// has no effect.
+    pub fn set_switch(&mut self, id: &str, on: bool, now: Instant, outputs: &mut ProcessDataView) {
+        self.switches.set(id, on, now, outputs);
     }
 
     /// Sets an output that no device uses. Another output does not change.
@@ -63,23 +83,26 @@ impl Devices {
     /// Replaces the devices. Turns off outputs that no device uses anymore and
     /// outputs of disabled devices.
     ///
-    /// Other outputs keep their state. A button that is held during the change
-    /// has no effect until it is pressed again.
+    /// Other outputs keep their state, except that a switch starts turned off on
+    /// an output that had no switch before. A button that is held during the
+    /// change has no effect until it is pressed again.
     pub fn replace(
         &mut self,
         devices: Devices,
+        now: Instant,
         inputs: &ProcessDataView,
         outputs: &mut ProcessDataView,
     ) {
         let previous = mem::replace(self, devices);
-        for LightConfig { output, .. } in &previous.config.lights {
-            self.set_free_output(*output, false, outputs);
+        for device in previous.config.devices() {
+            self.set_free_output(device.output, false, outputs);
         }
-        for light in self.config.lights.iter().filter(|light| !light.enabled) {
-            outputs.set(light.output, false);
+        for device in self.config.devices().filter(|device| !device.enabled) {
+            outputs.set(device.output, false);
         }
+        self.switches.take_over(&previous.switches, outputs);
         // New buttons start as pressed. Read them now to notice a press that
         // comes in the next cycle.
-        self.update(inputs, outputs);
+        self.update(now, inputs, outputs);
     }
 }

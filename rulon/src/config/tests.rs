@@ -131,6 +131,34 @@ fn power_is_multiplied_and_checked(
     assert_eq!(power, expected);
 }
 
+#[rstest]
+#[case::no_times("", None)]
+#[case::validity("request_valid_minutes = 15", None)]
+#[case::limit("max_on_minutes = 30\npause_minutes = 15", None)]
+#[case::zero_validity("request_valid_minutes = 0", Some(Field::RequestValidMinutes))]
+#[case::zero_limit("max_on_minutes = 0\npause_minutes = 15", Some(Field::MaxOnMinutes))]
+#[case::zero_pause("max_on_minutes = 30\npause_minutes = 0", Some(Field::PauseMinutes))]
+#[case::limit_without_a_pause("max_on_minutes = 30", Some(Field::PauseMinutes))]
+#[case::pause_without_a_limit("pause_minutes = 15", Some(Field::MaxOnMinutes))]
+fn times_of_a_switch_are_checked(#[case] settings: &str, #[case] expected: Option<Field>) {
+    let contents = format!(
+        r#"
+        [[switches]]
+        id = "heating"
+        name = "Heating"
+        enabled = true
+        output = 2
+        {settings}"#
+    );
+
+    let result = DevicesConfig::parse(&contents, &rail());
+
+    let field = result
+        .err()
+        .map(|err| err.downcast::<InvalidSetting>().unwrap().field);
+    assert_eq!(field, expected);
+}
+
 #[test]
 fn saved_devices_replace_the_file() {
     let directory = tempdir().unwrap();
@@ -148,6 +176,20 @@ fn saved_devices_replace_the_file() {
         power_watts: None,
         power_multiplier: None,
         note: Some("Żarówki \"GU10\"\n\n\tprzewód '''7''' \"\"\" C:\\x".to_owned()),
+    });
+
+    devices.switches.push(SwitchConfig {
+        id: "heating".to_owned(),
+        name: "Ogrzewanie".to_owned(),
+        area: Some("Gabinet".to_owned()),
+        enabled: true,
+        output: 1,
+        request_valid_minutes: Some(15),
+        max_on_minutes: Some(30),
+        pause_minutes: Some(15),
+        power_watts: Some(1010.0),
+        power_multiplier: None,
+        note: None,
     });
 
     devices.save(&path).unwrap();

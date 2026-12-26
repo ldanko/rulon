@@ -4,7 +4,10 @@ use kbus::bitvec::prelude::*;
 use rstest::rstest;
 
 use super::*;
-use crate::config::{DevicesConfig, LightConfig};
+use crate::{
+    config::{DevicesConfig, LightConfig},
+    devices::switches::Switches,
+};
 
 const PREFIX: &str = "pfc200/00:30:de:48:18:71";
 
@@ -52,7 +55,9 @@ fn snapshot(inputs: [bool; 3], used_inputs: &[usize]) -> Snapshot {
         outputs: bitbox![u8, Lsb0; 0; 3],
         devices: Arc::new(DevicesConfig {
             lights: used_inputs.iter().map(light).collect(),
+            ..DevicesConfig::default()
         }),
+        switches: Switches::default(),
     }
 }
 
