@@ -30,7 +30,7 @@ area = "Gabinet"
 # False keeps the switch off and blocks its control.
 enabled = true
 output = 12
-# Optional times in minutes. Without them the switch only turns on and off on
+# Optional times in minutes, up to 23 hours. Without them the switch only turns on and off on
 # request. A request to turn on is valid for this time, and a new one starts the
 # time again.
 request_valid_minutes = 15

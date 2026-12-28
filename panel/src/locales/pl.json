@@ -27,12 +27,33 @@
     "chooseModule": "Wybierz moduł, aby zobaczyć jego kanały.",
     "typeCode": "kod {{code}}"
   },
-  "light": {
-    "add": "Dodaj światło",
+  "device": {
     "edit": "Edytuj",
     "editNamed": "Edytuj: {{name}}",
     "noArea": "Bez obszaru",
     "disabled": "nieaktywne"
+  },
+  "light": {
+    "add": "Dodaj światło",
+    "new": "Nowe światło",
+    "editing": "Edycja światła",
+    "enabledHint": "Nieaktywne światło jest zgaszone i na nic nie reaguje.",
+    "powerHint": "Dla Home Assistant. Mnożnik to na przykład liczba żarówek albo metrów taśmy LED.",
+    "confirmDelete": "Usunąć światło „{{name}}”? Jego wyjście zgaśnie."
+  },
+  "switch": {
+    "add": "Dodaj przełącznik",
+    "new": "Nowy przełącznik",
+    "editing": "Edycja przełącznika",
+    "enabledHint": "Nieaktywny przełącznik jest wyłączony i na nic nie reaguje.",
+    "powerHint": "Dla Home Assistant. Mnożnik to na przykład liczba jednakowych urządzeń.",
+    "confirmDelete": "Usunąć przełącznik „{{name}}”? Jego wyjście się wyłączy.",
+    "turnsOff": {
+      "request_expired": "wył. o {{time, datetime(timeStyle: short)}} bez nowego ON",
+      "limit": "wył. o {{time, datetime(timeStyle: short)}}, limit"
+    },
+    "paused": "przerwa do {{time, datetime(timeStyle: short)}}",
+    "confirmOverride": "„{{name}}” ma przerwę do {{time, datetime(timeStyle: short)}}, bo osiągnął limit. Włączyć mimo to?"
   },
   "settings": {
     "title": "Ustawienia",
@@ -43,13 +64,11 @@
     "hint": "Plik devices.toml zawiera konfigurację wszystkich urządzeń, bez ich stanu. Wysłany plik zastępuje wszystkie urządzenia.",
     "download": "Pobierz",
     "upload": "Wyślij",
-    "confirm": "Zastąpić wszystkie urządzenia tymi z pliku „{{name}}”? Światła, których w nim nie ma, zostaną usunięte, także z Home Assistant. Jeśli plik zmienia ID, historia w Home Assistant zostanie tylko wtedy, gdy ID encji są już tam zmienione.",
+    "confirm": "Zastąpić wszystkie urządzenia tymi z pliku „{{name}}”? Urządzenia, których w nim nie ma, zostaną usunięte, także z Home Assistant. Jeśli plik zmienia ID, historia w Home Assistant zostanie tylko wtedy, gdy ID encji są już tam zmienione.",
     "replaced": "Urządzenia zostały zastąpione.",
     "failed": "Nie udało się zastąpić urządzeń."
   },
   "form": {
-    "newLight": "Nowe światło",
-    "editLight": "Edycja światła",
     "name": "Nazwa",
     "area": "Obszar (opcjonalny)",
     "output": "Wyjście",
@@ -59,19 +78,21 @@
     "none": "Brak",
     "maxOutage": "Najdłuższa przerwa w minutach",
     "maxOutageHint": "Po dłuższej przerwie światło zostaje zgaszone. Puste: zawsze wraca, 0: nigdy.",
+    "requestValid": "Ważność włączenia w minutach",
+    "requestValidHint": "Wyłącza, jeśli w tym czasie nie przyjdzie nowe włączenie. Puste: bez ograniczenia.",
+    "maxOn": "Najdłużej włączony, min",
+    "pause": "Potem przerwa, min",
+    "limitHint": "Po tym czasie wyłącza i czeka przez czas przerwy. Puste: bez ograniczenia.",
     "power": "Moc w watach",
     "multiplier": "Mnożnik",
     "totalPower": "{{power, number(maximumFractionDigits: 2)}} W × {{multiplier, number(maximumFractionDigits: 2)}} = {{total, number(maximumFractionDigits: 2)}} W",
-    "powerHint": "Dla Home Assistant. Mnożnik to na przykład liczba żarówek albo metrów taśmy LED.",
     "note": "Notatka",
     "more": "Więcej ustawień (opcjonalne)",
     "id": "ID",
     "enabled": "Aktywne",
-    "enabledHint": "Nieaktywne światło jest zgaszone i na nic nie reaguje.",
     "save": "Zapisz",
     "cancel": "Anuluj",
     "delete": "Usuń",
-    "confirmDelete": "Usunąć światło „{{name}}”? Jego wyjście zgaśnie.",
     "failed": "Nie udało się zapisać zmian."
   },
   "idChange": {
@@ -94,6 +115,15 @@
     },
     "input": {
       "missing": "Nie ma takiego wejścia."
+    },
+    "request_valid_minutes": {
+      "invalid": "Podaj liczbę od 1 do {{max}}."
+    },
+    "max_on_minutes": {
+      "invalid": "Podaj limit i przerwę, oba od 1 do {{max}}."
+    },
+    "pause_minutes": {
+      "invalid": "Podaj limit i przerwę, oba od 1 do {{max}}."
     },
     "power_watts": {
       "invalid": "Podaj liczbę większą od 0."

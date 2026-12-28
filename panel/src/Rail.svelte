@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Bit, Channels, IoModule, Light } from "./api";
+  import type { Bit, Channels, Device, IoModule } from "./api";
   import { t } from "./i18n";
   import State from "./State.svelte";
 
@@ -7,17 +7,17 @@
     modules: IoModule[];
     inputs: Bit[];
     outputs: Bit[];
-    lights: Light[];
+    devices: Device[];
     connected: boolean;
     ontoggle: (input: number, value: Bit) => void;
-    onedit: (light: Light) => void;
+    onedit: (device: Device) => void;
   }
 
   const {
     modules,
     inputs,
     outputs,
-    lights,
+    devices,
     connected,
     ontoggle,
     onedit,
@@ -46,7 +46,7 @@
     return counts.filter((text) => text !== null).join(", ") || t("io.noChannels");
   }
 
-  function fullName({ area, name }: Light): string {
+  function fullName({ area, name }: Device): string {
     return area ? `${area}, ${name}` : name;
   }
 </script>
@@ -70,16 +70,16 @@
   <State {on} />
 {/snippet}
 
-{#snippet users(devices: Light[])}
-  {#each devices as light (light.id)}
+{#snippet users(devices: Device[])}
+  {#each devices as device (`${device.class}/${device.id}`)}
     <button
       class="device"
-      aria-label={t("light.editNamed", { name: fullName(light) })}
+      aria-label={t("device.editNamed", { name: fullName(device) })}
       disabled={!connected}
-      onclick={() => onedit(light)}
+      onclick={() => onedit(device)}
     >
-      {fullName(light)}
-      {#if !light.enabled}({t("light.disabled")}){/if}
+      {fullName(device)}
+      {#if !device.enabled}({t("device.disabled")}){/if}
     </button>
   {:else}
     <span class="free">{t("io.free")}</span>
@@ -131,7 +131,11 @@
             >
               {@render channel(index, on, t("io.input", { number }))}
             </button>
-            {@render users(lights.filter((light) => light.input === number))}
+            {@render users(
+              devices.filter(
+                (device) => device.class === "light" && device.input === number,
+              ),
+            )}
           </li>
         {/each}
       </ol>
@@ -147,7 +151,7 @@
                 t("io.output", { number }),
               )}
             </div>
-            {@render users(lights.filter((light) => light.output === number))}
+            {@render users(devices.filter((device) => device.output === number))}
           </li>
         {/each}
       </ol>

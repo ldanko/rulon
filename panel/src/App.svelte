@@ -3,30 +3,37 @@
     followState,
     setInput,
     setLight,
+    setSwitch,
     type Bit,
+    type Device,
+    type DeviceClass,
     type IoModule,
     type Light,
+    type Switch,
   } from "./api";
+  import DeviceForm from "./DeviceForm.svelte";
   import { t } from "./i18n";
-  import LightForm from "./LightForm.svelte";
   import Rail from "./Rail.svelte";
   import Settings from "./Settings.svelte";
   import State from "./State.svelte";
+  import SwitchTimes from "./SwitchTimes.svelte";
 
   let modules = $state.raw<IoModule[]>();
   let inputs = $state.raw<Bit[]>();
   let outputs = $state.raw<Bit[]>();
   let lights = $state.raw<Light[]>([]);
   let connected = $state(false);
-  // Open form, with the light to edit or without it for a new one
-  let form = $state.raw<{ light?: Light }>();
+  let switches = $state.raw<Switch[]>([]);
+  // Open form, with the device to edit or without it for a new one
+  let form = $state.raw<{ class: DeviceClass; device?: Device }>();
   let settingsOpen = $state(false);
   // Name of the item whose last change failed
   let failed = $state<string>();
 
-  // Lights without an area come last.
+  const devices = $derived<Device[]>([...lights, ...switches]);
+  // Devices without an area come last.
   const areas = $derived(
-    [...new Set(lights.map((light) => light.area))].sort(
+    [...new Set(devices.map((device) => device.area))].sort(
       (a, b) => Number(a === null) - Number(b === null),
     ),
   );
@@ -38,6 +45,25 @@
     } catch (error) {
       console.error(error);
       failed = name;
+    }
+  }
+
+  function edit(device: Device) {
+    form = { class: device.class, device };
+  }
+
+  function toggle(device: Device) {
+    const { id, name, on } = device;
+    if (device.class === "light") {
+      send(name, () => setLight(id, !on));
+      return;
+    }
+    const until = device.paused_until;
+    if (
+      until === null ||
+      confirm(t("switch.confirmOverride", { name, time: until * 1000 }))
+    ) {
+      send(name, () => setSwitch(id, !on, until !== null));
     }
   }
 
@@ -57,6 +83,10 @@
       },
       onLights(latest) {
         lights = latest;
+        connected = true;
+      },
+      onSwitches(latest) {
+        switches = latest;
         connected = true;
       },
       onLost() {
@@ -92,59 +122,73 @@
 {#if modules && inputs && outputs}
   <main class={{ stale: !connected }}>
     {#each areas as area (area)}
-      <h2>{area ?? t("light.noArea")}</h2>
-      <ul class="lights">
-        {#each lights.filter((light) => light.area === area) as light (light.id)}
-          <li class="light">
+      <h2>{area ?? t("device.noArea")}</h2>
+      <ul class="devices">
+        {#each devices.filter((device) => device.area === area) as device (`${device.class}/${device.id}`)}
+          <li class="device">
             <button
-              class={["item", { on: light.on, disabled: !light.enabled }]}
-              aria-pressed={light.on}
-              disabled={!connected || !light.enabled}
-              onclick={() =>
-                send(light.name, () => setLight(light.id, !light.on))}
+              class={[
+                "item",
+                "toggle",
+                { on: device.on, disabled: !device.enabled },
+              ]}
+              aria-pressed={device.on}
+              aria-describedby={device.class === "switch"
+                ? `switch-times-${device.id}`
+                : undefined}
+              disabled={!connected || !device.enabled}
+              onclick={() => toggle(device)}
             >
-              <span>{light.name}</span>
-              {#if light.enabled}
-                <State on={light.on} />
+              <span>{device.name}</span>
+              {#if device.enabled}
+                <State on={device.on} />
+                {#if device.class === "switch"}
+                  <SwitchTimes state={device} />
+                {/if}
               {:else}
-                <span>{t("light.disabled")}</span>
+                <span>{t("device.disabled")}</span>
               {/if}
             </button>
             <button
               class="item edit"
-              aria-label={t("light.editNamed", { name: light.name })}
+              aria-label={t("device.editNamed", { name: device.name })}
               disabled={!connected}
-              onclick={() => (form = { light })}
+              onclick={() => edit(device)}
             >
-              {t("light.edit")}
+              {t("device.edit")}
             </button>
           </li>
         {/each}
       </ul>
     {/each}
-    <button
-      class="item add"
-      disabled={!connected}
-      onclick={() => (form = {})}
-    >
-      {t("light.add")}
-    </button>
+    <div class="new">
+      {#each ["light", "switch"] as const as deviceClass (deviceClass)}
+        <button
+          class="item add"
+          disabled={!connected}
+          onclick={() => (form = { class: deviceClass })}
+        >
+          {t(`${deviceClass}.add`)}
+        </button>
+      {/each}
+    </div>
     <h2>{t("io.modules")}</h2>
     <Rail
       {modules}
       {inputs}
       {outputs}
-      {lights}
+      {devices}
       {connected}
       ontoggle={(number, value) =>
         send(t("io.input", { number }), () => setInput(number, value))}
-      onedit={(light) => (form = { light })}
+      onedit={edit}
     />
   </main>
   {#if form}
-    <LightForm
-      light={form.light}
-      {lights}
+    <DeviceForm
+      deviceClass={form.class}
+      device={form.device}
+      {devices}
       inputCount={inputs.length}
       outputCount={outputs.length}
       onclose={() => (form = undefined)}
@@ -205,20 +249,27 @@
     color: light-dark(#b00020, #ff8a80);
   }
 
+  .new {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
   .stale {
     opacity: 0.4;
   }
 
-  .lights {
+  .devices {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+    /* The longest text about the time of a switch fits in one line. */
+    grid-template-columns: repeat(auto-fill, minmax(min(18.5rem, 100%), 1fr));
     gap: 0.375rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .light {
+  .device {
     display: flex;
     gap: 0.25rem;
   }
@@ -246,6 +297,14 @@
 
   button:disabled {
     cursor: default;
+  }
+
+  /* The times of a switch are in the second row. */
+  .toggle {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-content: center;
+    row-gap: 0;
   }
 
   .disabled {

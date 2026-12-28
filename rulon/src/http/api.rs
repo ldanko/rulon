@@ -18,16 +18,16 @@ use tokio_stream::{Stream, StreamExt, iter};
 use crate::{
     app::{App, AppError},
     config::{DeviceConfig, LightConfig, SwitchConfig},
-    http::{Bit, Image, IoModules, Lights, Switches},
+    http::{Bit, Image, IoModules, Lights, SwitchChange, Switches},
 };
 
 /// How often an event stream sends `ping`, whatever else it sends. The panel
 /// uses it to detect a lost connection.
 const PING_INTERVAL: Duration = Duration::from_secs(5);
 
-/// Requested state of a light or a switch.
+/// Requested state of a light.
 #[derive(Debug, Deserialize)]
-struct OnRequest {
+struct LightRequest {
     on: bool,
 }
 
@@ -85,7 +85,7 @@ async fn lights(State(app): State<App>) -> Json<Lights> {
 async fn set_light(
     State(app): State<App>,
     Path(id): Path<String>,
-    Json(OnRequest { on }): Json<OnRequest>,
+    Json(LightRequest { on }): Json<LightRequest>,
 ) -> Result<StatusCode, AppError> {
     app.set_light(&id, on)?;
     Ok(StatusCode::NO_CONTENT)
@@ -98,9 +98,9 @@ async fn switches(State(app): State<App>) -> Json<Switches> {
 async fn set_switch(
     State(app): State<App>,
     Path(id): Path<String>,
-    Json(OnRequest { on }): Json<OnRequest>,
+    Json(change): Json<SwitchChange>,
 ) -> Result<StatusCode, AppError> {
-    app.set_switch(&id, on)?;
+    app.set_switch(&id, change.into())?;
     Ok(StatusCode::NO_CONTENT)
 }
 

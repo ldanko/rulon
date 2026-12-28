@@ -5,6 +5,14 @@ use rstest::rstest;
 
 use super::*;
 
+const OFF: SwitchRequest = SwitchRequest::Off;
+const ON: SwitchRequest = SwitchRequest::On {
+    override_pause: false,
+};
+const OVERRIDE: SwitchRequest = SwitchRequest::On {
+    override_pause: true,
+};
+
 /// Creates a switch with these times in minutes.
 fn switch(output: usize, request_valid: Option<u32>, limit: Option<(u32, u32)>) -> SwitchConfig {
     SwitchConfig {
@@ -31,7 +39,7 @@ fn minutes(minutes: u64) -> Duration {
 ///
 /// Returns the minutes when the output turned on, off, on again and so on.
 #[track_caller]
-fn changes(config: &SwitchConfig, requests: &[(u64, bool)], length: u64) -> Vec<u64> {
+fn changes(config: &SwitchConfig, requests: &[(u64, SwitchRequest)], length: u64) -> Vec<u64> {
     let mut switches = Switches::new(slice::from_ref(config));
     let mut outputs = bitbox![u8, Lsb0; 0; 8];
     let start = Instant::now();
@@ -40,8 +48,8 @@ fn changes(config: &SwitchConfig, requests: &[(u64, bool)], length: u64) -> Vec<
     for second in 0..length * 60 {
         let now = start + Duration::from_secs(second);
         switches.update(now, &mut outputs);
-        for (_, on) in requests.iter().filter(|(minute, _)| minute * 60 == second) {
-            switches.set(&config.id, *on, now, &mut outputs);
+        for (_, request) in requests.iter().filter(|(minute, _)| minute * 60 == second) {
+            switches.set(&config.id, *request, now, &mut outputs);
         }
         if outputs[1] != previous {
             previous = outputs[1];
@@ -51,9 +59,6 @@ fn changes(config: &SwitchConfig, requests: &[(u64, bool)], length: u64) -> Vec<
     }
     changes
 }
-
-const ON: bool = true;
-const OFF: bool = false;
 
 #[rstest]
 #[case::plain(None, None, &[(0, ON), (5, ON), (600, OFF)], &[0, 600])]
@@ -66,16 +71,24 @@ const OFF: bool = false;
 #[case::on_during_pause(None, Some((30, 15)), &[(0, ON), (31, ON), (44, ON)], &[0, 30])]
 #[case::on_after_pause(None, Some((30, 15)), &[(0, ON), (35, ON), (45, ON)], &[0, 30, 45, 75])]
 #[case::off_during_pause(None, Some((30, 15)), &[(0, ON), (35, OFF), (36, ON)], &[0, 30])]
+#[case::long_times(
+    None,
+    Some((23 * 60, 21 * 60)),
+    &[(0, ON), (43 * 60, ON), (44 * 60, ON)],
+    &[0, 23 * 60, 44 * 60, 67 * 60]
+)]
+#[case::override_pause(None, Some((30, 15)), &[(0, ON), (35, OVERRIDE)], &[0, 30, 35, 65])]
+#[case::override_when_on(None, Some((30, 15)), &[(0, ON), (20, OVERRIDE)], &[0, 30])]
 #[case::off_then_on(None, Some((30, 15)), &[(0, ON), (20, OFF), (21, ON)], &[0, 20, 21, 51])]
 #[case::expiry_starts_no_pause(Some(15), Some((30, 15)), &[(0, ON), (16, ON)], &[0, 15, 16, 31])]
 #[case::equal_times_start_the_pause(Some(15), Some((15, 15)), &[(0, ON), (16, ON)], &[0, 15])]
 fn switch_turns_off_by_itself(
     #[case] request_valid: Option<u32>,
     #[case] limit: Option<(u32, u32)>,
-    #[case] requests: &[(u64, bool)],
+    #[case] requests: &[(u64, SwitchRequest)],
     #[case] expected: &[u64],
 ) {
-    let result = changes(&switch(1, request_valid, limit), requests, 720);
+    let result = changes(&switch(1, request_valid, limit), requests, 72 * 60);
 
     assert_eq!(result, expected);
 }
@@ -96,12 +109,12 @@ fn switches_are_independent() {
     let mut switches = Switches::new(&[switch(1, Some(15), None), switch(2, None, None)]);
     let outputs_on = |outputs: &ProcessDataView| outputs.iter_ones().collect::<Vec<_>>();
 
-    switches.set("1", true, start, &mut outputs);
-    switches.set("2", true, start, &mut outputs);
+    switches.set("1", ON, start, &mut outputs);
+    switches.set("2", ON, start, &mut outputs);
     let both = outputs_on(&outputs);
     switches.update(start + minutes(15), &mut outputs);
     let second = outputs_on(&outputs);
-    switches.set("2", false, start + minutes(16), &mut outputs);
+    switches.set("2", OFF, start + minutes(16), &mut outputs);
 
     assert_eq!(both, [1, 2]);
     assert_eq!(second, [2]);
@@ -119,7 +132,7 @@ fn state_tells_when_and_why_the_switch_turns_off() {
     let mut state_at = |minute| {
         let now = start + minutes(minute);
         switches.update(now, &mut outputs);
-        switches.set("1", true, now, &mut outputs);
+        switches.set("1", ON, now, &mut outputs);
         let state = SwitchState::new(&config, &switches, now, start_time + minutes(minute));
         let minute = |seconds: u64| (seconds - 1_800_000_000) / 60;
         (
@@ -154,7 +167,7 @@ fn new_times_apply_to_a_switch_that_is_on(
     let start = Instant::now();
     let mut outputs = bitbox![u8, Lsb0; 0; 8];
     let mut previous = Switches::new(&[switch(1, None, Some((30, 15)))]);
-    previous.set("1", true, start, &mut outputs);
+    previous.set("1", ON, start, &mut outputs);
 
     let mut latest = Switches::new(&[switch(1, None, limit)]);
     latest.take_over(&previous, &mut outputs);
@@ -171,12 +184,12 @@ fn change_of_the_configuration_does_not_end_the_pause() {
     let mut outputs = bitbox![u8, Lsb0; 0; 8];
     let config = switch(1, None, Some((30, 15)));
     let mut previous = Switches::new(slice::from_ref(&config));
-    previous.set("1", true, start, &mut outputs);
+    previous.set("1", ON, start, &mut outputs);
     previous.update(start + minutes(30), &mut outputs);
 
     let mut latest = Switches::new(&[config]);
     latest.take_over(&previous, &mut outputs);
-    latest.set("1", true, start + minutes(40), &mut outputs);
+    latest.set("1", ON, start + minutes(40), &mut outputs);
 
     assert!(!outputs[1]);
 }

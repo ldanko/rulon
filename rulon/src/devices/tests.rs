@@ -118,7 +118,10 @@ fn change_of_devices_does_not_extend_the_time_of_a_switch() {
     let inputs = bitbox![u8, Lsb0; 0; 8];
     let mut outputs = bitbox![u8, Lsb0; 0; 8];
     let mut current = heating("old_id");
-    current.set_switch("old_id", true, start, &mut outputs);
+    let turn_on = SwitchRequest::On {
+        override_pause: false,
+    };
+    current.set_switch("old_id", turn_on, start, &mut outputs);
 
     let changed_at = start + 40 * MINUTE;
     current.replace(heating("new_id"), changed_at, &inputs, &mut outputs);

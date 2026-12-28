@@ -21,7 +21,7 @@ use serde::Deserialize;
 use crate::{
     app::{App, AppError},
     config::{LightConfig, SwitchConfig},
-    http::{Bit, Image, IoModules, Lights, Switches},
+    http::{Bit, Image, IoModules, Lights, SwitchChange, Switches},
 };
 
 /// Arguments of the MCP tools that read one input or output.
@@ -70,8 +70,8 @@ struct DeleteLight {
 struct SetSwitch {
     /// Identifier of the switch
     id: String,
-    /// True to turn the switch on
-    on: bool,
+    #[serde(flatten)]
+    change: SwitchChange,
 }
 
 /// Arguments of the MCP tool `update_switch`.
@@ -169,14 +169,16 @@ impl McpServer {
     /// Turn a switch on or off. A switch with `request_valid_minutes` turns off
     /// after that time unless it is turned on again before. Fails for a switch
     /// with `enabled` set to false, and when turning on a switch that is paused
-    /// after `max_on_minutes`. A thermostat in Home Assistant may soon change the
-    /// state again.
+    /// after `max_on_minutes`. Then tell the user when the pause ends, which is
+    /// `paused_until` in list_switches. Set `override_pause` only if the user
+    /// decides to turn it on anyway. A thermostat in Home Assistant may soon
+    /// change the state again.
     #[tool(annotations(read_only_hint = false, idempotent_hint = false))]
     async fn set_switch(
         &self,
-        Parameters(SetSwitch { id, on }): Parameters<SetSwitch>,
+        Parameters(SetSwitch { id, change }): Parameters<SetSwitch>,
     ) -> Result<(), AppError> {
-        self.app.set_switch(&id, on)
+        self.app.set_switch(&id, change.into())
     }
 
     /// Add a switch and start to control it at once. It starts turned off. Use

@@ -28,7 +28,11 @@ use tracing::error;
 
 use crate::{
     config::{DeviceConfig, DevicesConfig, InvalidSetting, LightConfig, SwitchConfig},
-    devices::{Devices, lights::LightState, switches::SwitchState},
+    devices::{
+        Devices,
+        lights::LightState,
+        switches::{SwitchRequest, SwitchState},
+    },
     kbus::{Command, Snapshot},
 };
 
@@ -64,9 +68,12 @@ pub enum AppError {
         /// Identifier of the device
         id: String,
     },
-    /// The switch has reached the longest time on and cannot turn on until its
-    /// pause ends.
-    #[error("switch {0:?} is paused after reaching its longest time on")]
+    /// The switch is in the pause after its longest time on, and the request to
+    /// turn on does not override it.
+    #[error(
+        "switch {0:?} is paused after reaching its longest time on, only a request with \
+         override_pause turns it on"
+    )]
     PausedSwitch(String),
     /// A setting of a device breaks a rule.
     #[error(transparent)]
@@ -291,16 +298,22 @@ impl App {
     /// # Errors
     ///
     /// Returns an error if the switch does not exist or is disabled, it should
-    /// turn on during its pause, or the loop has stopped.
-    pub fn set_switch(&self, id: &str, on: bool) -> Result<(), AppError> {
+    /// turn on during its pause without overriding it, or the loop has stopped.
+    pub fn set_switch(&self, id: &str, request: SwitchRequest) -> Result<(), AppError> {
         let state = self.state.borrow().clone();
         check_enabled::<SwitchConfig>(&state.devices, id)?;
-        if on && state.switches.paused_until(id).is_some() {
+        let respects_pause = matches!(
+            request,
+            SwitchRequest::On {
+                override_pause: false
+            }
+        );
+        if respects_pause && state.switches.paused_until(id).is_some() {
             return Err(AppError::PausedSwitch(id.to_owned()));
         }
         self.send(Command::SetSwitch {
             id: id.to_owned(),
-            on,
+            request,
         })
     }
 

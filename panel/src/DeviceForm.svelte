@@ -1,40 +1,59 @@
 <script lang="ts">
   import { tick } from "svelte";
   import {
-    addLight,
-    deleteLight,
+    addDevice,
+    deleteDevice,
     InvalidSetting,
-    updateLight,
-    type Light,
-    type LightConfig,
+    MAX_SWITCH_MINUTES,
+    updateDevice,
+    type Configs,
+    type Device,
+    type DeviceClass,
+    type DeviceConfig,
   } from "./api";
   import { t } from "./i18n";
   import IdChangeReminder from "./IdChangeReminder.svelte";
 
   interface Props {
-    /** The light to edit. Without it the form adds a new light. */
-    light?: Light;
-    lights: Light[];
+    deviceClass: DeviceClass;
+    /** The device to edit. Without it the form adds a new one. */
+    device?: Device;
+    /** Devices of all classes */
+    devices: Device[];
     inputCount: number;
     outputCount: number;
     onclose: () => void;
   }
 
-  const { light, lights, inputCount, outputCount, onclose }: Props = $props();
+  const {
+    deviceClass,
+    device,
+    devices,
+    inputCount,
+    outputCount,
+    onclose,
+  }: Props = $props();
 
   // The fields start with the values from the moment of opening. Later changes
   // of the state must not overwrite what the user is typing.
   // svelte-ignore state_referenced_locally
-  const edited = light;
+  const edited = device;
+  const editedLight = edited?.class === "light" ? edited : undefined;
+  const editedSwitch = edited?.class === "switch" ? edited : undefined;
   let name = $state(edited?.name ?? "");
   let area = $state(edited?.area ?? "");
   let enabled = $state(edited?.enabled ?? true);
   let output = $state(edited?.output);
-  let input = $state(edited?.input ?? null);
-  let maxOutage = $state(edited?.max_outage_minutes ?? null);
   let power = $state(edited?.power_watts ?? null);
   let multiplier = $state(edited?.power_multiplier ?? null);
   let note = $state(edited?.note ?? "");
+  // Only for lights
+  let input = $state(editedLight?.input ?? null);
+  let maxOutage = $state(editedLight?.max_outage_minutes ?? null);
+  // Only for switches
+  let requestValid = $state(editedSwitch?.request_valid_minutes ?? null);
+  let maxOn = $state(editedSwitch?.max_on_minutes ?? null);
+  let pause = $state(editedSwitch?.pause_minutes ?? null);
   // Undefined until the user changes the suggested identifier
   let typedId = $state(edited?.id);
 
@@ -45,7 +64,7 @@
 
   const id = $derived(typedId ?? suggestId(area, name));
   const areas = $derived(
-    [...new Set(lights.map((other) => other.area))].filter(
+    [...new Set(devices.map((other) => other.area))].filter(
       (other) => other !== null,
     ),
   );
@@ -55,7 +74,7 @@
     // The server may report a problem that has no text here. Its own message
     // is then better than nothing.
     const key = `problem.${field}.${code}` as "problem.id.invalid";
-    return t(key, { defaultValue: message });
+    return t(key, { defaultValue: message, max: MAX_SWITCH_MINUTES });
   }
 
   /** Builds an identifier from the area and the name, like Home Assistant. */
@@ -73,16 +92,16 @@
   /** Links a field with the message about its problem. */
   function status(field: string) {
     return invalid?.field === field
-      ? { "aria-invalid": true, "aria-describedby": "light-problem" }
+      ? { "aria-invalid": true, "aria-describedby": "device-problem" }
       : {};
   }
 
-  /** Default IDs of the entities that the light has in Home Assistant */
+  /** Default IDs of the entities that the device has in Home Assistant */
   function entities(id: string): string[] {
-    const light = `light.${id}`;
+    const device = `${deviceClass}.${id}`;
     return edited?.power_watts == null
-      ? [light]
-      : [light, `sensor.light_${id}_power`];
+      ? [device]
+      : [device, `sensor.${deviceClass}_${id}_power`];
   }
 
   /** Expands the part of the form with a field that the browser rejects. */
@@ -100,9 +119,14 @@
     field?.focus();
   }
 
-  function owners(channel: "input" | "output", number: number): string {
-    return lights
-      .filter((other) => other[channel] === number && other.id !== edited?.id)
+  /** Names the other devices for which the condition is true. */
+  function names(condition: (other: Device) => boolean): string {
+    return devices
+      .filter(
+        (other) =>
+          condition(other) &&
+          !(other.class === edited?.class && other.id === edited.id),
+      )
       .map((other) => (other.area ? `${other.area}, ${other.name}` : other.name))
       .join("; ");
   }
@@ -130,32 +154,43 @@
   function save(event: SubmitEvent) {
     event.preventDefault();
     if (output === undefined) return;
-    const config: LightConfig = {
+    // Empty fields may also be undefined.
+    const common: DeviceConfig = {
       id,
       name: name.trim(),
       area: area.trim() || null,
       enabled,
       output,
-      input,
-      // Empty fields may also be undefined.
-      max_outage_minutes: maxOutage ?? null,
       power_watts: power ?? null,
       power_multiplier: multiplier ?? null,
       note: note.trim() || null,
     };
+    if (deviceClass === "light") {
+      send("light", { ...common, input, max_outage_minutes: maxOutage ?? null });
+    } else {
+      send("switch", {
+        ...common,
+        request_valid_minutes: requestValid ?? null,
+        max_on_minutes: maxOn ?? null,
+        pause_minutes: pause ?? null,
+      });
+    }
+  }
+
+  function send<C extends DeviceClass>(deviceClass: C, config: Configs[C]) {
     if (!edited) {
-      run(() => addLight(config));
+      run(() => addDevice(deviceClass, config));
     } else if (
       edited.id === id ||
       confirm(t("idChange.confirm", { from: edited.id, to: id }))
     ) {
-      run(() => updateLight(edited.id, config));
+      run(() => updateDevice(deviceClass, edited.id, config));
     }
   }
 
-  function remove({ id, name }: Light) {
-    if (confirm(t("form.confirmDelete", { name }))) {
-      run(() => deleteLight(id));
+  function remove({ id, name }: Device) {
+    if (confirm(t(`${deviceClass}.confirmDelete`, { name }))) {
+      run(() => deleteDevice(deviceClass, id));
     }
   }
 
@@ -166,7 +201,7 @@
 
 {#snippet problem(field: string)}
   {#if invalid?.field === field}
-    <p class="problem" id="light-problem" role="alert">
+    <p class="problem" id="device-problem" role="alert">
       {describe(invalid)}
     </p>
   {/if}
@@ -180,11 +215,11 @@
     if (saving) event.preventDefault();
   }}
   {onclose}
-  aria-labelledby="light-form-title"
+  aria-labelledby="device-form-title"
 >
   <form bind:this={form} onsubmit={save} oninvalidcapture={reveal}>
-    <h2 id="light-form-title">
-      {edited ? t("form.editLight") : t("form.newLight")}
+    <h2 id="device-form-title">
+      {t(`${deviceClass}.${edited ? "editing" : "new"}`)}
     </h2>
 
     <div>
@@ -222,7 +257,9 @@
         <select bind:value={output} {...status("output")} required>
           <option value={undefined} disabled>{t("form.choose")}</option>
           {#each { length: outputCount }, number}
-            {const owner = $derived(owners("output", number))}
+            {const owner = $derived(
+              names((other) => other.output === number),
+            )}
             <option value={number} disabled={owner !== ""}>
               {owner ? t("form.outputTaken", { number, owner }) : number}
             </option>
@@ -231,19 +268,25 @@
       </label>
       {@render problem("output")}
     </div>
-    <div>
-      <label>
-        {t("form.input")}
-        <select bind:value={input} {...status("input")}>
-          <option value={null}>{t("form.none")}</option>
-          {#each { length: inputCount }, number}
-            {const owner = $derived(owners("input", number))}
-            <option value={number}>{number}{owner && ` – ${owner}`}</option>
-          {/each}
-        </select>
-      </label>
-      {@render problem("input")}
-    </div>
+    {#if deviceClass === "light"}
+      <div>
+        <label>
+          {t("form.input")}
+          <select bind:value={input} {...status("input")}>
+            <option value={null}>{t("form.none")}</option>
+            {#each { length: inputCount }, number}
+              {const owner = $derived(
+                  names(
+                    (other) => other.class === "light" && other.input === number,
+                  ),
+                )}
+              <option value={number}>{number}{owner && ` – ${owner}`}</option>
+            {/each}
+          </select>
+        </label>
+        {@render problem("input")}
+      </div>
+    {/if}
     <div>
       <label>
         {t("form.id")}
@@ -253,14 +296,14 @@
           autocomplete="off"
           autocapitalize="none"
           spellcheck="false"
-          aria-describedby="light-id-reminder"
+          aria-describedby="device-id-reminder"
           {...status("id")}
         />
       </label>
       {@render problem("id")}
       {#if edited}
         <IdChangeReminder
-          id="light-id-reminder"
+          id="device-id-reminder"
           from={edited.id}
           to={id}
           {entities}
@@ -272,30 +315,83 @@
         <input
           type="checkbox"
           bind:checked={enabled}
-          aria-describedby="light-enabled-hint"
+          aria-describedby="device-enabled-hint"
         />
         {t("form.enabled")}
       </label>
-      <p id="light-enabled-hint">{t("form.enabledHint")}</p>
+      <p id="device-enabled-hint">{t(`${deviceClass}.enabledHint`)}</p>
     </div>
 
     <details>
       <summary>{t("form.more")}</summary>
+      {#if deviceClass === "light"}
+        <div>
+          <label>
+            {t("form.maxOutage")}
+            <input
+              type="number"
+              min="0"
+              step="1"
+              bind:value={maxOutage}
+              aria-describedby="light-max-outage-hint"
+            />
+          </label>
+          <p id="light-max-outage-hint">{t("form.maxOutageHint")}</p>
+        </div>
+      {:else}
+        <div>
+          <label>
+            {t("form.requestValid")}
+            <input
+              type="number"
+              min="1"
+              max={MAX_SWITCH_MINUTES}
+              step="1"
+              bind:value={requestValid}
+              aria-describedby="switch-request-valid-hint"
+              {...status("request_valid_minutes")}
+            />
+          </label>
+          {@render problem("request_valid_minutes")}
+          <p id="switch-request-valid-hint">{t("form.requestValidHint")}</p>
+        </div>
+        <div>
+          <!-- The limit and the pause work only together. -->
+          <div class="pair">
+            <label>
+              {t("form.maxOn")}
+              <input
+                type="number"
+                min="1"
+                max={MAX_SWITCH_MINUTES}
+                step="1"
+                bind:value={maxOn}
+                required={pause != null}
+                aria-describedby="switch-limit-hint"
+                {...status("max_on_minutes")}
+              />
+            </label>
+            <label>
+              {t("form.pause")}
+              <input
+                type="number"
+                min="1"
+                max={MAX_SWITCH_MINUTES}
+                step="1"
+                bind:value={pause}
+                required={maxOn != null}
+                aria-describedby="switch-limit-hint"
+                {...status("pause_minutes")}
+              />
+            </label>
+          </div>
+          {@render problem("max_on_minutes")}
+          {@render problem("pause_minutes")}
+          <p id="switch-limit-hint">{t("form.limitHint")}</p>
+        </div>
+      {/if}
       <div>
-        <label>
-          {t("form.maxOutage")}
-          <input
-            type="number"
-            min="0"
-            step="1"
-            bind:value={maxOutage}
-            aria-describedby="light-max-outage-hint"
-          />
-        </label>
-        <p id="light-max-outage-hint">{t("form.maxOutageHint")}</p>
-      </div>
-      <div>
-        <div class="power">
+        <div class="pair">
           <label>
             {t("form.power")}
             <input
@@ -304,7 +400,7 @@
               step="any"
               bind:value={power}
               required={multiplier != null}
-              aria-describedby="light-power-hint"
+              aria-describedby="device-power-hint"
               {...status("power_watts")}
             />
           </label>
@@ -315,7 +411,7 @@
               min="0"
               step="any"
               bind:value={multiplier}
-              aria-describedby="light-power-hint"
+              aria-describedby="device-power-hint"
               {...status("power_multiplier")}
             />
           </label>
@@ -331,7 +427,7 @@
             })}
           </output>
         {/if}
-        <p id="light-power-hint">{t("form.powerHint")}</p>
+        <p id="device-power-hint">{t(`${deviceClass}.powerHint`)}</p>
       </div>
       <div>
         <label>
@@ -409,7 +505,7 @@
     gap: 0.25rem;
   }
 
-  .power {
+  .pair {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 0.5rem;

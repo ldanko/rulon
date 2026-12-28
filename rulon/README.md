@@ -3,8 +3,8 @@
 Home automation application for the WAGO PFC200. This first version shows the
 live state of all digital channels in a web panel, a JSON API and an MCP
 server, and controls lights with push buttons and from Home Assistant. Switches,
-such as heating circuits, work through the API and MCP, not yet in the panel and
-in Home Assistant. Other channels work over MQTT like in the old bridge.
+such as heating circuits, do not work in Home Assistant yet. Other channels work
+over MQTT like in the old bridge.
 
 Rulon replaces [kbus_mqtt_bridge](../kbus_mqtt_bridge/). Only one process can use
 K-Bus, so the two cannot run on a controller at the same time. At startup Rulon
@@ -31,7 +31,7 @@ The host build simulates K-Bus with 12 input and 12 output modules. Choose
 a module in the panel to see its channels and click an input to change it. With
 the example [devices](devices.toml), input 13 on module 2 is the push button of
 a light.
-Editing lights in the panel overwrites this example file.
+Editing devices in the panel overwrites this example file.
 
 ```bash
 (cd rulon && cargo run)
@@ -136,10 +136,9 @@ Devices are in a separate file, by default `devices.toml` in the working
 directory. Set another path with `devices` in the configuration. Without the
 file there are no devices. See the [example](devices.toml).
 
-Add, edit and delete lights in the panel, through the API or with MCP, and
-switches through the API or with MCP. Rulon checks a change, saves the whole file
-and applies it without a restart. Other devices keep working. An output that no
-device uses anymore is turned off. The
+Add, edit and delete devices in the panel, through the API or with MCP. Rulon
+checks a change, saves the whole file and applies it without a restart. Other
+devices keep working. An output that no device uses anymore is turned off. The
 user running Rulon needs write access to the directory of the file.
 
 Saving removes comments from the file. Stop Rulon before editing the file by
@@ -163,34 +162,38 @@ also after a restart. It keeps its configuration and channels, so the
 enabled again, it starts turned off. This does not replace cutting the
 power during work in the cabinet.
 
-Write in `note` anything worth remembering about the light, such as the type of
-its bulbs or the number of its cable. The panel shows it when the light is
+Write in `note` anything worth remembering about the device, such as the type of
+its bulbs or the number of its cable. The panel shows it when the device is
 edited. It is not sent to Home Assistant.
 
 ### Switches
 
 A switch controls one output, for example a heating circuit. Without additional
 settings it only turns on and off on request. Three optional times in minutes
-turn it off without any request. Rulon measures them by itself, so they work also
-without Home Assistant and the broker.
+turn it off without any request. Each may have up to 1380 minutes, which is 23
+hours. Rulon measures them by itself, so they work also without Home Assistant
+and the broker.
 
 - `request_valid_minutes`: a request to turn on is valid for this time. Each new
-  one starts the time again, and without it the switch turns off. Set it for
-  heating controlled by a thermostat that repeats its requests. The thermostat
-  must do it clearly more often, for example every 5 minutes with 15 minutes
+  one starts the time again, and without it the switch turns off. Set it when
+  whatever controls the switch regularly repeats its requests. It must do it
+  clearly more often, for example a thermostat every 5 minutes with 15 minutes
   here. Otherwise the relay switches needlessly and `max_on_minutes` starts from
   the beginning each time.
 - `max_on_minutes`: the longest time on, counted from the moment when the switch
-  turned on. New requests do not extend it. Set it for heating under a wooden
-  floor, because a thermostat with a broken sensor may repeat its requests
-  forever.
+  turned on. New requests do not extend it. Set it for a device that must not
+  work for too long without a break.
 - `pause_minutes`: how long the switch stays off after `max_on_minutes`. It
-  rejects every request to turn on during that time and needs a new one later.
-  The two times must be set together.
+  rejects requests to turn on during that time and needs a new one later. The
+  two times must be set together.
 
 The times are the same for requests from every source. Turning the switch off by
 hand starts no pause, and turning it on again starts the longest time from the
 beginning.
+
+A person can turn the switch on during its pause. The panel asks for
+a confirmation, and the API and MCP need `override_pause` in the request. The
+longest time then starts from the beginning, with the next pause after it.
 
 A change of the configuration does not start the times again, as long as the
 switch stays on the same output. New times apply at once. A new switch always
@@ -358,7 +361,7 @@ The bridge also has the topics `status` and `heartbeat`. Rulon does not.
 ## Panel languages
 
 The panel uses the first language of the browser that it has, or English. Names
-of lights and areas are shown as entered. The API, MCP and logs are in English.
+of devices and areas are shown as entered. The API, MCP and logs are in English.
 
 All texts of the panel are in `panel/src/locales`, one JSON file for each
 language in the [i18next format]. Do not write texts directly in the code. To
@@ -388,7 +391,7 @@ The server has no login. Access to it is controlled by the network.
 | `DELETE /api/v1/lights/{id}` | Deletes a light |
 | `GET /api/v1/switches` | Configuration and state of all switches |
 | `POST /api/v1/switches` | Adds a switch |
-| `PUT /api/v1/switches/{id}` | Turns a switch on or off, body `{"on": true}` |
+| `PUT /api/v1/switches/{id}` | Turns a switch on or off, body `{"on": true}`, or `{"on": true, "override_pause": true}` during its pause |
 | `PUT /api/v1/switches/{id}/config` | Replaces the configuration of a switch |
 | `DELETE /api/v1/switches/{id}` | Deletes a switch |
 | `GET /api/v1/devices.toml` | Device file with the configuration of all devices |
@@ -441,7 +444,8 @@ A device file with a syntax error or an unknown field gives status 422 and the
 reason as text.
 
 A request to turn a disabled light or switch on or off gives status 409, and so
-does a request to turn on a switch during its pause.
+does a request to turn on a switch during its pause without `override_pause`.
+Use this field only for a deliberate decision of a person, not in an automation.
 
 A client changes an input as if its switch had changed. This works the same on
 the PFC200 and on the host. The state stays until the switch changes or a client

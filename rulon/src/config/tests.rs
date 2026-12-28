@@ -138,6 +138,13 @@ fn power_is_multiplied_and_checked(
 #[case::zero_validity("request_valid_minutes = 0", Some(Field::RequestValidMinutes))]
 #[case::zero_limit("max_on_minutes = 0\npause_minutes = 15", Some(Field::MaxOnMinutes))]
 #[case::zero_pause("max_on_minutes = 30\npause_minutes = 0", Some(Field::PauseMinutes))]
+#[case::longest_times(
+    "request_valid_minutes = 1380\nmax_on_minutes = 1380\npause_minutes = 1380",
+    None
+)]
+#[case::too_long_validity("request_valid_minutes = 1381", Some(Field::RequestValidMinutes))]
+#[case::too_long_limit("max_on_minutes = 1381\npause_minutes = 15", Some(Field::MaxOnMinutes))]
+#[case::too_long_pause("max_on_minutes = 30\npause_minutes = 1381", Some(Field::PauseMinutes))]
 #[case::limit_without_a_pause("max_on_minutes = 30", Some(Field::PauseMinutes))]
 #[case::pause_without_a_limit("pause_minutes = 15", Some(Field::MaxOnMinutes))]
 fn times_of_a_switch_are_checked(#[case] settings: &str, #[case] expected: Option<Field>) {

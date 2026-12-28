@@ -25,12 +25,33 @@
     "chooseModule": "Choose a module to see its channels.",
     "typeCode": "code {{code}}"
   },
-  "light": {
-    "add": "Add light",
+  "device": {
     "edit": "Edit",
     "editNamed": "Edit: {{name}}",
     "noArea": "No area",
     "disabled": "disabled"
+  },
+  "light": {
+    "add": "Add light",
+    "new": "New light",
+    "editing": "Edit light",
+    "enabledHint": "A disabled light stays off and does not react to anything.",
+    "powerHint": "For Home Assistant. The multiplier is, for example, the number of bulbs or meters of an LED strip.",
+    "confirmDelete": "Delete light “{{name}}”? Its output will be turned off."
+  },
+  "switch": {
+    "add": "Add switch",
+    "new": "New switch",
+    "editing": "Edit switch",
+    "enabledHint": "A disabled switch stays off and does not react to anything.",
+    "powerHint": "For Home Assistant. The multiplier is, for example, the number of equal devices.",
+    "confirmDelete": "Delete switch “{{name}}”? Its output will be turned off.",
+    "turnsOff": {
+      "request_expired": "off at {{time, datetime(timeStyle: short)}} unless renewed",
+      "limit": "off at {{time, datetime(timeStyle: short)}}, limit"
+    },
+    "paused": "pause until {{time, datetime(timeStyle: short)}}",
+    "confirmOverride": "“{{name}}” is paused until {{time, datetime(timeStyle: short)}}, because it has reached its limit. Turn it on anyway?"
   },
   "settings": {
     "title": "Settings",
@@ -41,13 +62,11 @@
     "hint": "The file devices.toml has the configuration of all devices, without their states. An uploaded file replaces all devices.",
     "download": "Download",
     "upload": "Upload",
-    "confirm": "Replace all devices with those from the file “{{name}}”? Lights that are not in it will be deleted, also from Home Assistant. If the file changes an ID, Home Assistant keeps the history only if you have already changed the entity IDs there.",
+    "confirm": "Replace all devices with those from the file “{{name}}”? Devices that are not in it will be deleted, also from Home Assistant. If the file changes an ID, Home Assistant keeps the history only if you have already changed the entity IDs there.",
     "replaced": "Devices have been replaced.",
     "failed": "Could not replace the devices."
   },
   "form": {
-    "newLight": "New light",
-    "editLight": "Edit light",
     "name": "Name",
     "area": "Area (optional)",
     "output": "Output",
@@ -57,19 +76,21 @@
     "none": "None",
     "maxOutage": "Longest outage in minutes",
     "maxOutageHint": "After a longer outage the light stays off. Empty: it always returns, 0: never.",
+    "requestValid": "How long turning on is valid, in minutes",
+    "requestValidHint": "Turns off if no new request to turn on comes in this time. Empty: no limit.",
+    "maxOn": "Longest time on, min",
+    "pause": "Then a pause, min",
+    "limitHint": "After this time it turns off and waits for the time of the pause. Empty: no limit.",
     "power": "Power in watts",
     "multiplier": "Multiplier",
     "totalPower": "{{power, number(maximumFractionDigits: 2)}} W × {{multiplier, number(maximumFractionDigits: 2)}} = {{total, number(maximumFractionDigits: 2)}} W",
-    "powerHint": "For Home Assistant. The multiplier is, for example, the number of bulbs or meters of an LED strip.",
     "note": "Note",
     "more": "More settings (optional)",
     "id": "ID",
     "enabled": "Enabled",
-    "enabledHint": "A disabled light stays off and does not react to anything.",
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete",
-    "confirmDelete": "Delete light “{{name}}”? Its output will be turned off.",
     "failed": "Could not save the changes."
   },
   "idChange": {
@@ -92,6 +113,15 @@
     },
     "input": {
       "missing": "There is no such input."
+    },
+    "request_valid_minutes": {
+      "invalid": "Enter a number from 1 to {{max}}."
+    },
+    "max_on_minutes": {
+      "invalid": "Enter the limit and the pause, both from 1 to {{max}}."
+    },
+    "pause_minutes": {
+      "invalid": "Enter the limit and the pause, both from 1 to {{max}}."
     },
     "power_watts": {
       "invalid": "Enter a number greater than 0."

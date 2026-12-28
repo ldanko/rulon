@@ -21,7 +21,10 @@ use tracing::info;
 use crate::{
     app::App,
     config::HttpConfig,
-    devices::{lights::LightState, switches::SwitchState},
+    devices::{
+        lights::LightState,
+        switches::{SwitchRequest, SwitchState},
+    },
 };
 
 mod api;
@@ -139,6 +142,28 @@ impl Switches {
     fn new(app: &App) -> Switches {
         Switches {
             switches: app.switches().collect(),
+        }
+    }
+}
+
+/// Requested state of a switch, as clients send it.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SwitchChange {
+    /// True to turn the switch on
+    on: bool,
+    /// True to turn the switch on also during its pause, which then ends. Use it
+    /// only for a deliberate decision of a person, never in an automation. It
+    /// has no effect when turning off.
+    #[serde(default)]
+    override_pause: bool,
+}
+
+impl From<SwitchChange> for SwitchRequest {
+    fn from(SwitchChange { on, override_pause }: SwitchChange) -> SwitchRequest {
+        if on {
+            SwitchRequest::On { override_pause }
+        } else {
+            SwitchRequest::Off
         }
     }
 }

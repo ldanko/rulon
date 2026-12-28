@@ -14,12 +14,16 @@ use tower::ServiceExt;
 use super::*;
 use crate::{
     config::{DevicesConfig, LightConfig, SwitchConfig},
-    devices::Devices,
+    devices::{Devices, switches::SwitchRequest},
     kbus::{Command, Snapshot},
 };
 
 #[cfg(not(kbus_hardware))]
 mod editing;
+
+const TURN_ON: SwitchRequest = SwitchRequest::On {
+    override_pause: false,
+};
 
 #[rstest]
 #[case::configured_name(Some("pfc200:8080"), None, true)]
@@ -234,7 +238,7 @@ async fn api_and_mcp_return_the_same_state(
     r#"{"on": true}"#,
     "set_switch",
     json!({"id": "office_heating", "on": true}),
-    Command::SetSwitch { id: "office_heating".to_owned(), on: true }
+    Command::SetSwitch { id: "office_heating".to_owned(), request: TURN_ON }
 )]
 #[tokio::test]
 async fn api_and_mcp_send_the_same_command(
@@ -277,7 +281,7 @@ async fn api_reports_failed_requests(
 }
 
 #[tokio::test]
-async fn paused_switch_rejects_only_requests_to_turn_on() {
+async fn paused_switch_turns_on_only_by_overriding_the_pause() {
     let start = Instant::now();
     let (router, mut commands) = application_with(|devices| {
         let mut outputs = bitbox![u8, Lsb0; 0; 3];
@@ -285,7 +289,7 @@ async fn paused_switch_rejects_only_requests_to_turn_on() {
         for minute in [0, 10, 20, 30] {
             let now = start + Duration::from_secs(minute * 60);
             devices.update(now, bits![u8, Lsb0; 0; 3], &mut outputs);
-            devices.set_switch("office_heating", true, now, &mut outputs);
+            devices.set_switch("office_heating", TURN_ON, now, &mut outputs);
         }
     })
     .await;
@@ -305,13 +309,35 @@ async fn paused_switch_rejects_only_requests_to_turn_on() {
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(
         body,
-        "switch \"office_heating\" is paused after reaching its longest time on"
+        "switch \"office_heating\" is paused after reaching its longest time on, only a request with override_pause turns it on"
     );
     assert_eq!(text, Err(body));
     assert!(commands.try_recv().is_err());
 
-    let (status, _) = call_api(&router, "PUT", uri, r#"{"on": false}"#).await;
+    let request = json!({"on": false, "override_pause": true});
+    let (status, _) = call_api(&router, "PUT", uri, &request.to_string()).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    let turn_off = Command::SetSwitch {
+        id: "office_heating".to_owned(),
+        request: SwitchRequest::Off,
+    };
+    assert_eq!(commands.try_recv(), Ok(turn_off));
+
+    let mut request = json!({"on": true, "override_pause": true});
+    let (status, _) = call_api(&router, "PUT", uri, &request.to_string()).await;
+    request["id"] = json!("office_heating");
+    call_tool(&router, "set_switch", request).await.unwrap();
+
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let expected = Command::SetSwitch {
+        id: "office_heating".to_owned(),
+        request: SwitchRequest::On {
+            override_pause: true,
+        },
+    };
+    for _ in 0..2 {
+        assert_eq!(commands.try_recv().as_ref(), Ok(&expected));
+    }
 }
 
 #[tokio::test(start_paused = true)]

@@ -27,7 +27,10 @@ use tracing::info;
 
 use crate::{
     config::DevicesConfig,
-    devices::{Devices, switches::Switches},
+    devices::{
+        Devices,
+        switches::{SwitchRequest, Switches},
+    },
 };
 
 #[cfg(all(test, not(kbus_hardware)))]
@@ -72,12 +75,13 @@ pub enum Command {
         /// Requested state
         on: bool,
     },
-    /// Turns a switch on or off. A switch in its pause does not turn on.
+    /// Turns a switch on or off. A switch in its pause turns on only if the
+    /// request overrides the pause.
     SetSwitch {
         /// Identifier of the switch
         id: String,
         /// Requested state
-        on: bool,
+        request: SwitchRequest,
     },
     /// Sets an output, unless a device uses it at that moment.
     SetFreeOutput {
@@ -226,8 +230,8 @@ fn run(
                     report(&inputs, bus.outputs(), &devices);
                 }
                 Command::SetLight { id, on } => devices.set_light(&id, on, bus.outputs_mut()),
-                Command::SetSwitch { id, on } => {
-                    devices.set_switch(&id, on, now, bus.outputs_mut());
+                Command::SetSwitch { id, request } => {
+                    devices.set_switch(&id, request, now, bus.outputs_mut());
                 }
                 Command::SetFreeOutput { number, value } => {
                     devices.set_free_output(number, value, bus.outputs_mut());

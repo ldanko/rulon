@@ -15,6 +15,19 @@ use crate::config::SwitchConfig;
 #[cfg(test)]
 mod tests;
 
+/// Requested state of a switch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SwitchRequest {
+    /// Turn the switch off. A pause goes on.
+    Off,
+    /// Turn the switch on
+    On {
+        /// True to turn it on also during its pause, which then ends. Only for
+        /// a deliberate decision of a person, never for an automation.
+        override_pause: bool,
+    },
+}
+
 /// Why a switch turns off by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -44,8 +57,9 @@ pub struct SwitchState {
     /// When and why the switch turns off by itself. Null if it is off or has no
     /// times.
     pub turns_off: Option<TurnOff>,
-    /// End of the pause, in seconds since the start of 1970, UTC. The switch
-    /// rejects requests to turn on before it. Null if there is no pause now.
+    /// End of the pause, in seconds since the start of 1970, UTC. Before it the
+    /// switch turns on only by a request that overrides the pause. Null if there
+    /// is no pause now.
     pub paused_until: Option<u64>,
 }
 
@@ -181,20 +195,26 @@ impl Switch {
         }
     }
 
-    fn set(&mut self, on: bool, now: Instant, outputs: &mut ProcessDataView) {
-        self.state = match self.state {
-            State::Paused { .. } => return,
-            _ if !on => State::Off,
-            State::On { since, .. } => State::On {
+    fn set(&mut self, request: SwitchRequest, now: Instant, outputs: &mut ProcessDataView) {
+        self.state = match (self.state, request) {
+            (
+                State::Paused { .. },
+                SwitchRequest::Off
+                | SwitchRequest::On {
+                    override_pause: false,
+                },
+            ) => return,
+            (_, SwitchRequest::Off) => State::Off,
+            (State::On { since, .. }, SwitchRequest::On { .. }) => State::On {
                 since,
                 requested: now,
             },
-            State::Off => State::On {
+            (State::Off | State::Paused { .. }, SwitchRequest::On { .. }) => State::On {
                 since: now,
                 requested: now,
             },
         };
-        outputs.set(self.output, on);
+        outputs.set(self.output, self.is_on());
     }
 }
 
@@ -233,10 +253,16 @@ impl Switches {
     /// validity of the request again.
     ///
     /// The identifier of an unknown or disabled switch has no effect, and neither
-    /// has a request for a switch in its pause.
-    pub fn set(&mut self, id: &str, on: bool, now: Instant, outputs: &mut ProcessDataView) {
+    /// has a request for a switch in its pause that does not override it.
+    pub fn set(
+        &mut self,
+        id: &str,
+        request: SwitchRequest,
+        now: Instant,
+        outputs: &mut ProcessDataView,
+    ) {
         if let Some(switch) = self.switches.iter_mut().find(|switch| switch.id == id) {
-            switch.set(on, now, outputs);
+            switch.set(request, now, outputs);
         }
     }
 

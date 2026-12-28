@@ -4,7 +4,10 @@ use std::{mem, sync::Arc, time::Instant};
 
 use kbus::ProcessDataView;
 
-use self::{lights::Lights, switches::Switches};
+use self::{
+    lights::Lights,
+    switches::{SwitchRequest, Switches},
+};
 use crate::config::DevicesConfig;
 
 mod button;
@@ -60,8 +63,14 @@ impl Devices {
 
     /// Turns a switch on or off. The identifier of an unknown or disabled switch
     /// has no effect.
-    pub fn set_switch(&mut self, id: &str, on: bool, now: Instant, outputs: &mut ProcessDataView) {
-        self.switches.set(id, on, now, outputs);
+    pub fn set_switch(
+        &mut self,
+        id: &str,
+        request: SwitchRequest,
+        now: Instant,
+        outputs: &mut ProcessDataView,
+    ) {
+        self.switches.set(id, request, now, outputs);
     }
 
     /// Sets an output that no device uses. Another output does not change.

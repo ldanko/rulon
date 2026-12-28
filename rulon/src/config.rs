@@ -20,6 +20,10 @@ use crate::file;
 #[cfg(test)]
 mod tests;
 
+/// Longest time in minutes that a switch may have, 23 hours. The panel shows only
+/// the hour when a time ends, which must not look like the current one.
+const MAX_SWITCH_MINUTES: u32 = 23 * 60;
+
 /// Application configuration.
 #[derive(Debug, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -271,7 +275,8 @@ pub struct LightConfig {
 
 /// Configuration of a switch that controls one output, for example heating.
 ///
-/// Without the optional times it only turns on and off on request.
+/// Without the optional times it only turns on and off on request. Each time is
+/// from 1 minute to 23 hours.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SwitchConfig {
@@ -288,24 +293,28 @@ pub struct SwitchConfig {
     /// Zero-based output number. An output belongs to one device.
     pub output: usize,
     /// How many minutes a request to turn on is valid. Each new one starts this
-    /// time again, and without a new one the switch turns off. Use it for
-    /// heating, so that it does not stay on when its thermostat stops working.
+    /// time again, and without a new one the switch turns off. Use it when
+    /// whatever controls the switch regularly repeats its requests.
+    #[schemars(range(min = 1, max = MAX_SWITCH_MINUTES))]
     pub request_valid_minutes: Option<u32>,
     /// Longest time in minutes that the switch may stay on. New requests do not
-    /// extend it. Use it for heating under a wooden floor. Requires
-    /// `pause_minutes`.
+    /// extend it. Use it for a device that must not work for too long without
+    /// a break. Requires `pause_minutes`.
+    #[schemars(range(min = 1, max = MAX_SWITCH_MINUTES))]
     pub max_on_minutes: Option<u32>,
     /// How many minutes the switch stays off after it has reached
-    /// `max_on_minutes`. It rejects requests to turn on during that time and
-    /// needs a new one later. Requires `max_on_minutes`.
+    /// `max_on_minutes`. It rejects requests to turn on during that time, unless
+    /// they override the pause, and needs a new one later. Requires
+    /// `max_on_minutes`.
+    #[schemars(range(min = 1, max = MAX_SWITCH_MINUTES))]
     pub pause_minutes: Option<u32>,
     /// Power in watts that the switched device takes, or a part of it, see
     /// `power_multiplier`.
     pub power_watts: Option<f64>,
-    /// Multiplier of `power_watts`, for example the number of equal heating
-    /// mats. Without a value it is 1.
+    /// Multiplier of `power_watts`, for example the number of equal devices.
+    /// Without a value it is 1.
     pub power_multiplier: Option<f64>,
-    /// Note of the user, such as the type of the floor. It may have many lines.
+    /// Note of the user, such as what it supplies. It may have many lines.
     pub note: Option<String>,
 }
 
@@ -506,17 +515,20 @@ impl DeviceConfig for SwitchConfig {
 
     fn check_own(&self, _: usize) -> Result<(), Problem> {
         let invalid = |field, problem: &str| Err((field, Code::Invalid, problem.to_owned()));
-        if self.request_valid_minutes == Some(0) {
-            return invalid(
+        let is_valid = |minutes| (1..=MAX_SWITCH_MINUTES).contains(&minutes);
+        for (field, name, minutes) in [
+            (
                 Field::RequestValidMinutes,
-                "request_valid_minutes is not greater than 0",
-            );
-        }
-        if self.max_on_minutes == Some(0) {
-            return invalid(Field::MaxOnMinutes, "max_on_minutes is not greater than 0");
-        }
-        if self.pause_minutes == Some(0) {
-            return invalid(Field::PauseMinutes, "pause_minutes is not greater than 0");
+                "request_valid_minutes",
+                self.request_valid_minutes,
+            ),
+            (Field::MaxOnMinutes, "max_on_minutes", self.max_on_minutes),
+            (Field::PauseMinutes, "pause_minutes", self.pause_minutes),
+        ] {
+            if !minutes.is_none_or(is_valid) {
+                let problem = format!("{name} is not from 1 to {MAX_SWITCH_MINUTES}");
+                return invalid(field, &problem);
+            }
         }
         match (self.max_on_minutes, self.pause_minutes) {
             (Some(_), None) => invalid(Field::PauseMinutes, "longest time on requires a pause"),

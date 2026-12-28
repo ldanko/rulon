@@ -110,7 +110,9 @@ async fn output_of_a_device_ignores_requests_for_free_outputs() {
     };
     let turn_on_heating = Command::SetSwitch {
         id: "heating".to_owned(),
-        on: true,
+        request: SwitchRequest::On {
+            override_pause: false,
+        },
     };
     // Each step runs in a separate cycle. Commands in one step run in order.
     let steps = [
