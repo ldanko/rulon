@@ -141,8 +141,7 @@ checks a change, saves the whole file and applies it without a restart. Other
 devices keep working. An output that no device uses anymore is turned off. The
 user running Rulon needs write access to the directory of the file.
 
-Saving removes comments from the file. Stop Rulon before editing the file by
-hand, because the next change in the panel overwrites it.
+Rulon generates this file, so do not edit it by hand.
 
 The same rules apply to the file and to changes. Two devices cannot have the same
 output, two devices of one class cannot have the same `id`, the channels must
