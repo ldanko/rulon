@@ -72,10 +72,23 @@ tasks:
     cmds:
       - env -u CARGO_BUILD_TARGET cargo test --locked -p kbus -p kbus_mqtt_bridge -p rulon --no-default-features --features kbus/simulated,mock-kbus
 
+  clippy:
+    desc: Run Clippy on the host packages and fail on warnings
+    cmds:
+      - env -u CARGO_BUILD_TARGET cargo clippy --locked -p kbus -p kbus_mqtt_bridge -p rulon --all-targets --no-default-features --features kbus/simulated,mock-kbus -- -D warnings
+
+  check:
+    desc: Check the format, run Clippy and the host tests
+    cmds:
+      - task: fmt
+        vars: { FLAGS: --check }
+      - task: clippy
+      - task: test
+
   fmt:
     desc: Format all workspace packages with nightly rustfmt
     vars:
       NIGHTLY:
         sh: rustup toolchain list | sed -n '/^nightly/{s/ .*//;p;q;}'
     cmds:
-      - cargo +{{default "nightly" .NIGHTLY}} fmt --all
+      - cargo +{{default "nightly" .NIGHTLY}} fmt --all {{.FLAGS}}
