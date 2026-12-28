@@ -286,7 +286,7 @@ async fn paused_switch_turns_on_only_by_overriding_the_pause() {
     let (router, mut commands) = application_with(|devices| {
         let mut outputs = bitbox![u8, Lsb0; 0; 3];
         // Repeated requests keep the switch on until its limit of 30 minutes.
-        for minute in [0, 10, 20, 30] {
+        for minute in [0, 10, 20, 31] {
             let now = start + Duration::from_secs(minute * 60);
             devices.update(now, bits![u8, Lsb0; 0; 3], &mut outputs);
             devices.set_switch("office_heating", TURN_ON, now, &mut outputs);

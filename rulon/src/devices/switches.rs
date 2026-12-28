@@ -15,6 +15,12 @@ use crate::config::SwitchConfig;
 #[cfg(test)]
 mod tests;
 
+/// How much longer than `max_on_minutes` a switch may stay on. A thermostat with
+/// the same time then turns it off first, also when its command comes a bit late.
+/// That starts no pause here, so the thermostat alone controls its cycles and the
+/// limit is only a backup.
+const LIMIT_MARGIN: Duration = Duration::from_millis(250);
+
 /// Requested state of a switch.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SwitchRequest {
@@ -137,7 +143,7 @@ impl Switch {
                 .max_on_minutes
                 .zip(config.pause_minutes)
                 .map(|(max_on, pause)| Limit {
-                    max_on: minutes(max_on),
+                    max_on: minutes(max_on) + LIMIT_MARGIN,
                     pause: minutes(pause),
                 }),
             state: State::Off,
@@ -160,7 +166,6 @@ impl Switch {
         let expiry = self
             .request_valid
             .map(|valid| (requested + valid, TurnOffReason::RequestExpired));
-        // The limit comes first, because it wins when both times are equal.
         limit.into_iter().chain(expiry).min_by_key(|(at, _)| *at)
     }
 

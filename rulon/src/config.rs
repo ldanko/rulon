@@ -309,7 +309,7 @@ pub struct SwitchConfig {
     #[schemars(range(min = 1, max = MAX_SWITCH_MINUTES))]
     pub pause_minutes: Option<u32>,
     /// Power in watts that the switched device takes, or a part of it, see
-    /// `power_multiplier`.
+    /// `power_multiplier`. With it Home Assistant shows the power of the switch.
     pub power_watts: Option<f64>,
     /// Multiplier of `power_watts`, for example the number of equal devices.
     /// Without a value it is 1.
@@ -386,6 +386,13 @@ fn is_valid_id(id: &str) -> bool {
 }
 
 impl DeviceSettings<'_> {
+    /// Returns the power in watts of the whole device when it is on.
+    pub fn total_power(&self) -> Option<f64> {
+        let total = self.power_watts? * self.power_multiplier.unwrap_or(1.0);
+        // Hides errors of binary fractions, such as 14.399999999999999.
+        Some((total * 100.0).round() / 100.0)
+    }
+
     fn check_identity(&self, others: &DevicesConfig) -> Result<(), Problem> {
         let invalid = |field, problem: &str| Err((field, Code::Invalid, problem.to_owned()));
         let DeviceSettings { class, id, .. } = *self;
@@ -535,15 +542,6 @@ impl DeviceConfig for SwitchConfig {
             (None, Some(_)) => invalid(Field::MaxOnMinutes, "pause requires the longest time on"),
             _ => Ok(()),
         }
-    }
-}
-
-impl LightConfig {
-    /// Returns the power in watts of the whole light when it is on.
-    pub fn total_power(&self) -> Option<f64> {
-        let total = self.power_watts? * self.power_multiplier.unwrap_or(1.0);
-        // Hides errors of binary fractions, such as 14.399999999999999.
-        Some((total * 100.0).round() / 100.0)
     }
 }
 

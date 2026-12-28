@@ -2,9 +2,9 @@
 
 Home automation application for the WAGO PFC200. This first version shows the
 live state of all digital channels in a web panel, a JSON API and an MCP
-server, and controls lights with push buttons and from Home Assistant. Switches,
-such as heating circuits, do not work in Home Assistant yet. Other channels work
-over MQTT like in the old bridge.
+server. It controls lights with push buttons, and lights and switches, such as
+heating circuits, from Home Assistant. Other channels work over MQTT like in the
+old bridge.
 
 Rulon replaces [kbus_mqtt_bridge](../kbus_mqtt_bridge/). Only one process can use
 K-Bus, so the two cannot run on a controller at the same time. At startup Rulon
@@ -212,8 +212,8 @@ upload the file there. On a new controller
 [install Rulon](#installing-on-the-pfc200) first.
 
 The uploaded file replaces all devices without a restart. Devices that are not in
-it are deleted, also from Home Assistant. A light with another ID than now is
-a [new one](#changing-the-id-of-a-light) for Home Assistant. An invalid file
+it are deleted, also from Home Assistant. A device with another ID than now
+is a [new one](#changing-the-id-of-a-device) for Home Assistant. An invalid file
 changes nothing.
 
 The panel does not offer `config.toml`, because it has the password. Keep the
@@ -258,43 +258,52 @@ For development, use the simulated K-Bus with the separate broker and Home
 Assistant from [ha-test](../ha-test/). Do not connect it to the broker of the
 house.
 
-### Lights in Home Assistant
+### Devices in Home Assistant
 
-Home Assistant finds each light by itself through MQTT Discovery, with the
-default prefix `homeassistant`. A light with the ID `office_main` becomes
-a device with the entity `light.office_main`. Changes in the panel need no
-restart.
+Home Assistant finds each light and switch by itself through MQTT Discovery,
+with the default prefix `homeassistant`. A light with the ID `office_main` becomes
+a device with the entity `light.office_main`, and a switch with the ID
+`office_heating` has the entity `switch.office_heating`. Changes in the panel
+need no restart.
 
-With `rulon` as the `id` of the controller, the light has these topics:
+With `rulon` as the `id` of the controller, the light has the topics below.
+A switch has the same ones with `switch` instead of `light`:
 
 | Topic | Message | Retained |
 | --- | --- | --- |
 | `rulon/status` | `online` or `offline`, for the whole controller | yes |
 | `rulon/light/office_main/state` | `ON` or `OFF` | yes |
-| `rulon/light/office_main/availability` | `online`, or `offline` if the light is disabled | yes |
+| `rulon/light/office_main/availability` | `online`, or `offline` if the device is disabled | yes |
 | `rulon/light/office_main/set` | Command `ON` or `OFF` | ignored |
 | `rulon/light/office_main/power` | Power in watts, only if it is configured | yes |
 | `homeassistant/device/rulon_light_office_main/config` | Description for Home Assistant | yes |
 
-- A disabled light is unavailable. A deleted one disappears, also if it was
+- A disabled device is unavailable. A deleted one disappears, also if it was
   deleted without a connection to the broker. If Home Assistant was off at that
-  time, the light stays there without a state. Delete it by hand.
+  time, the device stays there without a state. Delete it by hand.
 - A new name does not create a new entity. Home Assistant uses the area only for
   a device that has none, so change it there as well.
 - A new ID creates a new device with new entities. To keep the history, see
-  [changing the ID](#changing-the-id-of-a-light).
+  [changing the ID](#changing-the-id-of-a-device).
 - A device deleted in Home Assistant returns when Home Assistant or Rulon
-  connects to the broker again. Delete the light in Rulon instead.
+  connects to the broker again. Delete the device in Rulon instead.
+- Home Assistant does not know about the pause of a switch and cannot override
+  it. A command to turn on has no effect then, and Rulon logs a warning.
+- For a thermostat, set `max_cycle_duration` to at most `max_on_minutes` and
+  `cycle_cooldown` to at least `pause_minutes`. The thermostat then controls the
+  cycles, and the limit in Rulon is only a backup. The same times work as well,
+  because Rulon waits a quarter of a second longer.
 
 #### Power and energy
 
-Set `power_watts` to the power that the light takes when it is on. For several
+Set `power_watts` to the power that the device takes when it is on. For several
 equal bulbs set the power of one and their number in `power_multiplier`. It may
 have a fraction, for example for an LED strip with the power given per meter.
 
-The device in Home Assistant then also has the sensor
-`sensor.light_office_main_power`. It shows the total power while the light is on
-and 0 while it is off. Rulon does not measure anything.
+The device in Home Assistant then also has a sensor, such as
+`sensor.light_office_main_power` or `sensor.switch_office_heating_power`. It
+shows the total power while the device is on and 0 while it is off. Rulon does
+not measure anything.
 
 Home Assistant calculates the energy. In **Settings > Dashboards > Energy** add
 an individual device and choose only its power sensor. Home Assistant 2026.11 and
@@ -304,28 +313,28 @@ and the maximum sub-interval of 5 minutes, and choose it as the energy sensor.
 
 The total is in Home Assistant, so a restart of Rulon does not reset it. Energy
 is not counted while Home Assistant or the connection does not work. If the
-connection ends while the light is on, the energy of up to 5 minutes before that
-is lost too.
+connection ends while the device is on, the energy of up to 5 minutes before
+that is lost too.
 
-#### Changing the ID of a light
+#### Changing the ID of a device
 
 To keep the history and the energy total, change the ID in this order:
 
-1. In Home Assistant change the entity IDs of the light, its power sensor and
+1. In Home Assistant change the entity IDs of the device, its power sensor and
    its energy sensor to the new ones.
 2. Change the ID in Rulon while it is connected to the broker. Otherwise the new
-   light may appear before the old one is removed, and its entity ID gets `_2`
+   device may appear before the old one is removed, and its entity ID gets `_2`
    at the end.
 3. In **Settings > Dashboards > Energy** choose the sensors with the new IDs.
 
 Choose an ID that has no data in Home Assistant, for example from a deleted
-light. Otherwise the history stays under the old ID.
+device. Otherwise the history stays under the old ID.
 
 If you change the ID only in Rulon, the energy sensor stops counting without any
 warning. Change the ID back and it counts again. The new ID then already has
 data in Home Assistant, so start again with another one.
 
-The light becomes a new device in Home Assistant, with the name and area from
+It becomes a new device in Home Assistant, with the name and area from
 Rulon. Set your own name, area and labels of the device again.
 
 ### Topics of the old bridge

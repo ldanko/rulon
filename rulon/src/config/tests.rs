@@ -126,7 +126,7 @@ fn power_is_multiplied_and_checked(
     let result = DevicesConfig::parse(&format!("{DESK}{settings}"), &rail());
 
     let power = result
-        .map(|devices| devices.lights[0].total_power())
+        .map(|devices| devices.lights[0].settings().total_power())
         .map_err(|err| err.downcast::<InvalidSetting>().unwrap().field);
     assert_eq!(power, expected);
 }

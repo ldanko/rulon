@@ -1,7 +1,7 @@
 //! MQTT client
 //!
-//! Makes lights available to Home Assistant, which discovers them and gets
-//! their state. Lights do not need the connection.
+//! Makes devices available to Home Assistant, which discovers them and gets
+//! their state. Devices do not need the connection.
 //!
 //! Serves the topics of `kbus_mqtt_bridge` for channels that no device uses.
 //! The outputs behind these topics have no other control, so they are turned
@@ -33,12 +33,15 @@ use self::{
 };
 use crate::{
     app::App,
-    config::{ControllerConfig, MqttConfig},
+    config::{ControllerConfig, DeviceConfig, LightConfig, MqttConfig, SwitchConfig},
+    devices::switches::SwitchRequest,
 };
 
+mod devices;
 mod legacy;
-mod lights;
 mod retained;
+#[cfg(test)]
+mod tests;
 mod topics;
 
 /// How often an idle connection is checked. A broker that disappears without
@@ -116,8 +119,13 @@ async fn publish_inputs(
 
 /// Returns the topic and the payload of each retained message about devices.
 fn device_messages(topics: &Topics, app: &App) -> impl Iterator<Item = (String, String)> {
-    app.lights()
-        .flat_map(|light| lights::messages(topics, &light))
+    let lights = app
+        .lights()
+        .flat_map(|light| devices::messages(topics, &light.config.settings(), light.on));
+    let switches = app
+        .switches()
+        .flat_map(|switch| devices::messages(topics, &switch.config.settings(), switch.on));
+    lights.chain(switches)
 }
 
 /// Publishes all devices and then their changes.
@@ -168,9 +176,20 @@ fn execute(
     topic: &str,
     payload: &[u8],
 ) -> Result<(), anyhow::Error> {
-    if let Some((lights::CLASS, id)) = topics.parse_command(topic) {
-        let on = lights::parse_state(payload).context("invalid payload")?;
-        app.set_light(id, on)?;
+    if let Some((class, id)) = topics.parse_command(topic) {
+        let on = devices::parse_state(payload).context("invalid payload")?;
+        match class {
+            LightConfig::CLASS => app.set_light(id, on)?,
+            SwitchConfig::CLASS if on => {
+                // A thermostat and a person look the same here.
+                let request = SwitchRequest::On {
+                    override_pause: false,
+                };
+                app.set_switch(id, request)?;
+            }
+            SwitchConfig::CLASS => app.set_switch(id, SwitchRequest::Off)?,
+            _ => bail!("unknown class {class:?}"),
+        }
     } else if let Some((number, value)) = legacy::parse_command(legacy_prefix, topic, payload) {
         app.set_free_output(number, value)?;
     } else {
@@ -241,7 +260,7 @@ async fn serve(
     let filters = [
         Filter::new(format!("{legacy_prefix}/output/+"), QoS::ExactlyOnce),
         Filter {
-            // An old command must not turn on a light after each connection.
+            // An old command must not turn on a device after each connection.
             retain_forward_rule: RetainForwardRule::Never,
             ..Filter::new(topics.device("+", "+").command, QoS::AtLeastOnce)
         },
