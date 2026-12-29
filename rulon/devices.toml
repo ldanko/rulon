@@ -42,3 +42,34 @@ pause_minutes = 15
 power_watts = 1010
 # Optional note, also with many lines
 note = "Folia pod deską"
+
+[[covers]]
+id = "office_window"
+name = "Żaluzja"
+# Optional
+area = "Gabinet"
+# False keeps the cover stopped and blocks its control.
+enabled = true
+# Outputs that open and close the cover. For a blind opening means up.
+output_open = 20
+output_close = 21
+# All times depend on the drive and the size of the cover. These are only
+# an example, so do not copy them.
+# Time in seconds of the whole way, with the turn of the slats
+travel_open_seconds = 42.5
+travel_close_seconds = 41
+# How many seconds longer the output stays on, so that the cover reaches the end
+travel_margin_seconds = 3
+# Pause in milliseconds with both outputs off before a change of the direction
+direction_pause_ms = 800
+# Optional times in seconds of the turn of the slats. They must be set together.
+tilt_open_seconds = 1.5
+tilt_close_seconds = 1.5
+# Optional inputs with momentary push buttons, set together with hold_ms. A press
+# shorter than hold_ms moves the cover the whole way, a longer one only until the
+# release.
+input_open = 16
+input_close = 17
+hold_ms = 400
+# Optional note, also with many lines
+note = "Okno od ogrodu"

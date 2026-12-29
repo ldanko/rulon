@@ -2,9 +2,9 @@
 
 Home automation application for the WAGO PFC200. This first version shows the
 live state of all digital channels in a web panel, a JSON API and an MCP
-server. It controls lights with push buttons, and lights and switches, such as
-heating circuits, from Home Assistant. Other channels work over MQTT like in the
-old bridge.
+server. It controls lights and covers, such as blinds, with push buttons and from
+Home Assistant, and switches, such as heating circuits, from Home Assistant.
+Other channels work over MQTT like in the old bridge.
 
 Rulon replaces [kbus_mqtt_bridge](../kbus_mqtt_bridge/). Only one process can use
 K-Bus, so the two cannot run on a controller at the same time. At startup Rulon
@@ -30,7 +30,7 @@ If Nix reports disabled features, add
 The host build simulates K-Bus with 12 input and 12 output modules. Choose
 a module in the panel to see its channels and click an input to change it. With
 the example [devices](devices.toml), input 13 on module 2 is the push button of
-a light.
+a light. Inputs 16 and 17 on module 3 open and close a blind.
 Editing devices in the panel overwrites this example file.
 
 ```bash
@@ -147,7 +147,7 @@ The same rules apply to the file and to changes. Two devices cannot have the sam
 output, two devices of one class cannot have the same `id`, the channels must
 exist and names cannot be empty. An `id`
 consists of lowercase letters `a-z`, digits and single underscores between
-them, like an entity ID in Home Assistant. Several lights may share an input.
+them, like an entity ID in Home Assistant. Several devices may share an input.
 Rulon refuses to start with an invalid file.
 
 A light with an `input` toggles when the push button on it is pressed. Holding
@@ -155,7 +155,7 @@ and releasing the button has no effect, and neither has a button that is held
 during startup.
 
 Set `enabled` to `false` to disable a device for some time, for example during
-work on Home Assistant. It turns off and ignores its button and all requests,
+work on Home Assistant. It turns off and ignores its buttons and all requests,
 also after a restart. It keeps its configuration and channels, so the
 [legacy MQTT topics](#topics-of-the-old-bridge) do not control them. After it is
 enabled again, it starts turned off. This does not replace cutting the
@@ -202,6 +202,54 @@ are off and wait for a new request, also if they were paused.
 There are two exceptions. Disabling a switch ends its times and its pause. In an
 uploaded [device file](#backup), a switch on the output of another switch takes
 over its state and times.
+
+### Covers
+
+A cover is a blind, a shutter or a curtain with a drive that has separate power
+for each direction. It moves only while it has power, and its own limit switches
+stop it at both ends. One output opens the cover and another one closes it. For
+a blind or a shutter opening means up.
+
+Rulon never turns on both outputs of a cover, but it does not replace the
+protection of the drive. The interlock of the relays in the cabinet and the limit
+switches of the drive must work without Rulon.
+
+All times depend on the drive, so Rulon has no default values and checks only
+that they make sense. Take them from the documentation of the drive and from
+measurements:
+
+- `travel_open_seconds` and `travel_close_seconds`: the whole way from one end to
+  the other, with the turn of the slats.
+- `travel_margin_seconds`: how much longer the output stays on, so that the cover
+  reaches the end. It may be 0.
+- `direction_pause_ms`: the pause with both outputs off before a change of the
+  direction. A new or changed cover and every cover after a restart also waits
+  this long before its first movement.
+- `tilt_open_seconds` and `tilt_close_seconds`: the turn of the slats at the
+  beginning of a movement. They are optional and must be set together. Rulon only
+  saves them for now.
+
+A request to open or close moves the cover the whole way. A request for the
+opposite direction stops the cover, waits for the pause and moves it back.
+Repeating the same request does not extend the movement. Rulon does not know the
+position yet, so a request to open a cover that is already open turns on the
+output for the whole time.
+
+Two momentary push buttons are optional. Set `input_open`, `input_close` and
+`hold_ms` together. The buttons work without Home Assistant and the broker:
+
+- A press shorter than `hold_ms` moves the cover the whole way. A longer one
+  moves it only until the release. With 0 every release stops the cover.
+- Any press during a movement only stops the cover, also when the movement was
+  requested from somewhere else. The same press never starts it again. A press
+  during the pause cancels the movement that waits for it.
+- Pressing both buttons stops the cover. Until both are released, it also rejects
+  requests to open or close, but accepts a request to stop.
+- A button held during startup or a change of the configuration does nothing
+  until it is pressed again.
+
+Every change of the configuration of a cover stops it, also a new name. Changes
+of other devices do not. After a restart covers do not move until a new request.
 
 ### Backup
 
@@ -259,11 +307,12 @@ house.
 
 ### Devices in Home Assistant
 
-Home Assistant finds each light and switch by itself through MQTT Discovery,
+Home Assistant finds each light, switch and cover by itself through MQTT Discovery,
 with the default prefix `homeassistant`. A light with the ID `office_main` becomes
 a device with the entity `light.office_main`, and a switch with the ID
-`office_heating` has the entity `switch.office_heating`. Changes in the panel
-need no restart.
+`office_heating` has the entity `switch.office_heating`. A cover with the ID
+`office_window` has the entity `cover.office_window`. Changes in the panel need
+no restart.
 
 With `rulon` as the `id` of the controller, the light has the topics below.
 A switch has the same ones with `switch` instead of `light`:
@@ -277,6 +326,14 @@ A switch has the same ones with `switch` instead of `light`:
 | `rulon/light/office_main/power` | Power in watts, only if it is configured | yes |
 | `homeassistant/device/rulon_light_office_main/config` | Description for Home Assistant | yes |
 
+A cover has the same topics with `cover` instead of `light`, but other messages
+and no power:
+
+| Topic | Message | Retained |
+| --- | --- | --- |
+| `rulon/cover/office_window/state` | `opening`, `closing`, or `None` if the cover does not move | yes |
+| `rulon/cover/office_window/set` | Command `OPEN`, `CLOSE` or `STOP` | ignored |
+
 - A disabled device is unavailable. A deleted one disappears, also if it was
   deleted without a connection to the broker. If Home Assistant was off at that
   time, the device stays there without a state. Delete it by hand.
@@ -288,6 +345,12 @@ A switch has the same ones with `switch` instead of `light`:
   connects to the broker again. Delete the device in Rulon instead.
 - Home Assistant does not know about the pause of a switch and cannot override
   it. A command to turn on has no effect then, and Rulon logs a warning.
+- The state of a cover that does not move is unknown, because Rulon does not
+  know its position yet. Both directions stay available in Home Assistant. Set
+  the kind of the cover, such as a blind or a curtain, in the settings of the
+  entity.
+- A command to open or close has no effect while the push buttons block the
+  cover, and Rulon logs a warning.
 - For a thermostat, set `max_cycle_duration` to at most `max_on_minutes` and
   `cycle_cooldown` to at least `pause_minutes`. The thermostat then controls the
   cycles, and the limit in Rulon is only a backup. The same times work as well,
@@ -360,9 +423,9 @@ that message from the broker or send a new one.
 
 After connecting, Rulon publishes `true` for each active input, and retained
 messages set the outputs. When the connection is lost, Rulon turns off all
-outputs that no device uses, because nothing else can control them. Lights and
-switches keep their state and work without the broker. Changes of inputs from
-that time are not published later.
+outputs that no device uses, because nothing else can control them. Lights,
+switches and covers keep working without the broker, and a moving cover does not
+stop. Changes of inputs from that time are not published later.
 
 The bridge also has the topics `status` and `heartbeat`. Rulon does not.
 
@@ -402,15 +465,22 @@ The server has no login. Access to it is controlled by the network.
 | `PUT /api/v1/switches/{id}` | Turns a switch on or off, body `{"on": true}`, or `{"on": true, "override_pause": true}` during its pause |
 | `PUT /api/v1/switches/{id}/config` | Replaces the configuration of a switch |
 | `DELETE /api/v1/switches/{id}` | Deletes a switch |
+| `GET /api/v1/covers` | Configuration and state of all covers |
+| `POST /api/v1/covers` | Adds a cover |
+| `PUT /api/v1/covers/{id}` | Moves or stops a cover, body `{"action": "open"}`, `"close"` or `"stop"` |
+| `PUT /api/v1/covers/{id}/config` | Replaces the configuration of a cover and stops it |
+| `DELETE /api/v1/covers/{id}` | Deletes a cover |
 | `GET /api/v1/devices.toml` | Device file with the configuration of all devices |
 | `PUT /api/v1/devices.toml` | Replaces all devices with those from the file in the body |
-| `GET /api/v1/events` | Server-sent events `modules`, `input`, `output`, `lights` and `switches`, each with the full state after changes |
+| `GET /api/v1/events` | Server-sent events `modules`, `input`, `output`, `lights`, `switches` and `covers`, each with the full state after changes |
 | `/mcp` | MCP server (Streamable HTTP) |
 
 The MCP server has the same operations, except for the event stream.
 `list_lights` and `set_light` control the lights. `add_light`, `update_light`
 and `delete_light` change their configuration. `list_switches`, `set_switch`,
-`add_switch`, `update_switch` and `delete_switch` do the same with switches.
+`add_switch`, `update_switch` and `delete_switch` do the same with switches, and
+`list_covers`, `control_cover`, `add_cover`, `update_cover` and `delete_cover`
+with covers.
 `get_device_file` and `replace_device_file` read and replace the whole device
 file. `list_io_modules`, `list_io_inputs`, `get_io_input`, `set_io_input`,
 `list_io_outputs` and `get_io_output` give access to raw I/O.
@@ -438,6 +508,17 @@ in seconds since the start of 1970, UTC:
 {"on": true, "turns_off": {"at": 1798375800, "reason": "limit"}, "paused_until": null}
 ```
 
+A cover has the optional fields `area`, `tilt_open_seconds`,
+`tilt_close_seconds`, `input_open`, `input_close`, `hold_ms` and `note`. The
+times here are only an example:
+
+```json
+{"id": "office_window", "name": "Window", "area": "Office", "enabled": true, "output_open": 20, "output_close": 21, "travel_open_seconds": 42.5, "travel_close_seconds": 41, "travel_margin_seconds": 3, "direction_pause_ms": 800, "tilt_open_seconds": 1.5, "tilt_close_seconds": 1.5, "input_open": 16, "input_close": 17, "hold_ms": 400}
+```
+
+Its state also has `motion`, which is `opening`, `closing` or `stopped`. It is
+`stopped` also during the pause before a movement.
+
 A change replaces the whole configuration, so an optional field that is missing
 in the request loses its value.
 
@@ -451,9 +532,10 @@ An invalid setting gives status 422 and the reason. `code` is `invalid`,
 A device file with a syntax error or an unknown field gives status 422 and the
 reason as text.
 
-A request to turn a disabled light or switch on or off gives status 409, and so
-does a request to turn on a switch during its pause without `override_pause`.
-Use this field only for a deliberate decision of a person, not in an automation.
+A request to control a disabled device gives status 409. So does a request to
+open or close a cover blocked by its push buttons, and a request to turn on
+a switch during its pause without `override_pause`. Use this field only for
+a deliberate decision of a person, not in an automation.
 
 A client changes an input as if its switch had changed. This works the same on
 the PFC200 and on the host. The state stays until the switch changes or a client
