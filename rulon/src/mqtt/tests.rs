@@ -7,7 +7,10 @@ use tokio::sync::mpsc::unbounded_channel;
 use super::*;
 use crate::{
     config::DevicesConfig,
-    devices::{covers::Covers, switches::Switches},
+    devices::{
+        covers::{CoverAction, Covers},
+        switches::Switches,
+    },
     kbus::{Command, Snapshot},
 };
 
@@ -23,6 +26,17 @@ const DEVICES: &str = r#"
     name = "Heating"
     enabled = true
     output = 1
+
+    [[covers]]
+    id = "main"
+    name = "Main"
+    enabled = true
+    output_open = 2
+    output_close = 3
+    travel_open_seconds = 40
+    travel_close_seconds = 40
+    travel_margin_seconds = 1
+    direction_pause_ms = 700
 "#;
 
 /// Commands for a switch never override its pause.
@@ -36,7 +50,16 @@ const DEVICES: &str = r#"
     id: "heating".to_owned(),
     request: SwitchRequest::Off,
 }))]
+#[case::cover_open("cover/main", "OPEN", Some(Command::ControlCover {
+    id: "main".to_owned(),
+    action: CoverAction::Open,
+}))]
+#[case::cover_stop("cover/main", "STOP", Some(Command::ControlCover {
+    id: "main".to_owned(),
+    action: CoverAction::Stop,
+}))]
 #[case::invalid_payload("switch/heating", "on", None)]
+#[case::payload_of_another_class("cover/main", "ON", None)]
 #[case::id_of_another_class("switch/main", "ON", None)]
 #[case::unknown_class("fan/main", "ON", None)]
 #[tokio::test]

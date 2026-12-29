@@ -27,13 +27,14 @@ use tokio_stream::StreamExt;
 use tracing::{debug, info, warn};
 
 use self::{
+    devices::DeviceState,
     legacy::InputMessages,
     retained::RetainedPublisher,
     topics::{DISCOVERY_FILTER, DeviceTopics, HOME_ASSISTANT_STATUS, Topics},
 };
 use crate::{
     app::App,
-    config::{ControllerConfig, DeviceConfig, LightConfig, MqttConfig, SwitchConfig},
+    config::{ControllerConfig, CoverConfig, DeviceConfig, LightConfig, MqttConfig, SwitchConfig},
     devices::switches::SwitchRequest,
 };
 
@@ -119,13 +120,19 @@ async fn publish_inputs(
 
 /// Returns the topic and the payload of each retained message about devices.
 fn device_messages(topics: &Topics, app: &App) -> impl Iterator<Item = (String, String)> {
-    let lights = app
-        .lights()
-        .flat_map(|light| devices::messages(topics, &light.config.settings(), light.on));
-    let switches = app
-        .switches()
-        .flat_map(|switch| devices::messages(topics, &switch.config.settings(), switch.on));
-    lights.chain(switches)
+    let lights = app.lights().flat_map(|light| {
+        let state = DeviceState::Switched(light.on);
+        devices::messages(topics, &light.config.settings(), state)
+    });
+    let switches = app.switches().flat_map(|switch| {
+        let state = DeviceState::Switched(switch.on);
+        devices::messages(topics, &switch.config.settings(), state)
+    });
+    let covers = app.covers().flat_map(|cover| {
+        let state = DeviceState::Moving(cover.motion);
+        devices::messages(topics, &cover.config.settings(), state)
+    });
+    lights.chain(switches).chain(covers)
 }
 
 /// Publishes all devices and then their changes.
@@ -177,17 +184,28 @@ fn execute(
     payload: &[u8],
 ) -> Result<(), anyhow::Error> {
     if let Some((class, id)) = topics.parse_command(topic) {
-        let on = devices::parse_state(payload).context("invalid payload")?;
+        let invalid = "invalid payload";
         match class {
-            LightConfig::CLASS => app.set_light(id, on)?,
-            SwitchConfig::CLASS if on => {
-                // A thermostat and a person look the same here.
-                let request = SwitchRequest::On {
-                    override_pause: false,
+            LightConfig::CLASS => {
+                let on = devices::parse_state(payload).context(invalid)?;
+                app.set_light(id, on)?;
+            }
+            SwitchConfig::CLASS => {
+                let on = devices::parse_state(payload).context(invalid)?;
+                let request = if on {
+                    // A thermostat and a person look the same here.
+                    SwitchRequest::On {
+                        override_pause: false,
+                    }
+                } else {
+                    SwitchRequest::Off
                 };
                 app.set_switch(id, request)?;
             }
-            SwitchConfig::CLASS => app.set_switch(id, SwitchRequest::Off)?,
+            CoverConfig::CLASS => {
+                let action = devices::parse_action(payload).context(invalid)?;
+                app.control_cover(id, action)?;
+            }
             _ => bail!("unknown class {class:?}"),
         }
     } else if let Some((number, value)) = legacy::parse_command(legacy_prefix, topic, payload) {
