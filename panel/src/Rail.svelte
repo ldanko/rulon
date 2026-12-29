@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Bit, Channels, Device, IoModule } from "./api";
+  import { inputsOf, outputsOf, type UsedChannel } from "./channels";
   import { t } from "./i18n";
   import State from "./State.svelte";
 
@@ -46,8 +47,22 @@
     return counts.filter((text) => text !== null).join(", ") || t("io.noChannels");
   }
 
-  function fullName({ area, name }: Device): string {
-    return area ? `${area}, ${name}` : name;
+  /** Name of a device, with the direction if the channel has one */
+  function fullName({ area, name }: Device, { direction }: UsedChannel): string {
+    const device = area ? `${area}, ${name}` : name;
+    return direction ? `${device} (${t(`state.${direction}`)})` : device;
+  }
+
+  /** Finds the devices that use a channel. */
+  function usersOf(
+    channel: number,
+    channelsOf: (device: Device) => UsedChannel[],
+  ) {
+    return devices.flatMap((device) =>
+      channelsOf(device)
+        .filter(({ number }) => number === channel)
+        .map((used) => ({ device, name: fullName(device, used) })),
+    );
   }
 </script>
 
@@ -67,18 +82,18 @@
   <span class="index">{index + 1}</span>
   <span class={["led", { on }]}></span>
   <span>{label}</span>
-  <State {on} />
+  <State value={on ? "on" : "off"} />
 {/snippet}
 
-{#snippet users(devices: Device[])}
-  {#each devices as device (`${device.class}/${device.id}`)}
+{#snippet users(users: { device: Device; name: string }[])}
+  {#each users as { device, name } (`${device.class}/${device.id}`)}
     <button
       class="device"
-      aria-label={t("device.editNamed", { name: fullName(device) })}
+      aria-label={t("device.editNamed", { name })}
       disabled={!connected}
       onclick={() => onedit(device)}
     >
-      {fullName(device)}
+      {name}
       {#if !device.enabled}({t("device.disabled")}){/if}
     </button>
   {:else}
@@ -131,11 +146,7 @@
             >
               {@render channel(index, on, t("io.input", { number }))}
             </button>
-            {@render users(
-              devices.filter(
-                (device) => device.class === "light" && device.input === number,
-              ),
-            )}
+            {@render users(usersOf(number, inputsOf))}
           </li>
         {/each}
       </ol>
@@ -151,7 +162,7 @@
                 t("io.output", { number }),
               )}
             </div>
-            {@render users(devices.filter((device) => device.output === number))}
+            {@render users(usersOf(number, outputsOf))}
           </li>
         {/each}
       </ol>

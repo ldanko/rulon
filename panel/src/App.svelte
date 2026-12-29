@@ -1,10 +1,12 @@
 <script lang="ts">
   import {
+    controlCover,
     followState,
     setInput,
     setLight,
     setSwitch,
     type Bit,
+    type Cover,
     type Device,
     type DeviceClass,
     type IoModule,
@@ -24,13 +26,18 @@
   let lights = $state.raw<Light[]>([]);
   let connected = $state(false);
   let switches = $state.raw<Switch[]>([]);
+  let covers = $state.raw<Cover[]>([]);
   // Open form, with the device to edit or without it for a new one
   let form = $state.raw<{ class: DeviceClass; device?: Device }>();
   let settingsOpen = $state(false);
   // Name of the item whose last change failed
   let failed = $state<string>();
 
-  const devices = $derived<Device[]>([...lights, ...switches]);
+  const devices = $derived<Device[]>([
+    ...lights,
+    ...switches,
+    ...covers,
+  ]);
   // Devices without an area come last.
   const areas = $derived(
     [...new Set(devices.map((device) => device.area))].sort(
@@ -52,7 +59,7 @@
     form = { class: device.class, device };
   }
 
-  function toggle(device: Device) {
+  function toggle(device: Light | Switch) {
     const { id, name, on } = device;
     if (device.class === "light") {
       send(name, () => setLight(id, !on));
@@ -87,6 +94,10 @@
       },
       onSwitches(latest) {
         switches = latest;
+        connected = true;
+      },
+      onCovers(latest) {
+        covers = latest;
         connected = true;
       },
       onLost() {
@@ -126,29 +137,62 @@
       <ul class="devices">
         {#each devices.filter((device) => device.area === area) as device (`${device.class}/${device.id}`)}
           <li class="device">
-            <button
-              class={[
-                "item",
-                "toggle",
-                { on: device.on, disabled: !device.enabled },
-              ]}
-              aria-pressed={device.on}
-              aria-describedby={device.class === "switch"
-                ? `switch-times-${device.id}`
-                : undefined}
-              disabled={!connected || !device.enabled}
-              onclick={() => toggle(device)}
-            >
-              <span>{device.name}</span>
-              {#if device.enabled}
-                <State on={device.on} />
-                {#if device.class === "switch"}
-                  <SwitchTimes state={device} />
+            {#if device.class === "cover"}
+              <div
+                class={[
+                  "item",
+                  "cover",
+                  {
+                    on: device.motion !== "stopped",
+                    disabled: !device.enabled,
+                  },
+                ]}
+                role="group"
+                aria-label={device.name}
+              >
+                <span>{device.name}</span>
+                {#if device.enabled}
+                  <State value={device.motion} />
+                {:else}
+                  <span>{t("device.disabled")}</span>
                 {/if}
-              {:else}
-                <span>{t("device.disabled")}</span>
-              {/if}
-            </button>
+                <div class="actions">
+                  {#each ["open", "stop", "close"] as const as action (action)}
+                    <button
+                      disabled={!connected || !device.enabled}
+                      onclick={() =>
+                        send(device.name, () => controlCover(device.id, action))}
+                    >
+                      {t(`cover.${action}`)}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+            {:else}
+              <button
+                class={[
+                  "item",
+                  "toggle",
+                  { on: device.on, disabled: !device.enabled },
+                ]}
+                aria-pressed={device.on}
+                aria-describedby={device.class === "switch"
+                  ? `switch-times-${device.id}`
+                  : undefined}
+                disabled={!connected || !device.enabled}
+                onclick={() => toggle(device)}
+              >
+                <span>{device.name}</span>
+                {#if device.enabled}
+                  <State value={device.on ? "on" : "off"} />
+                  {#if device.class === "switch"}
+                    <SwitchTimes state={device} />
+                  {/if}
+                {:else}
+                  <span>{t("device.disabled")}</span>
+                {/if}
+              </button>
+            {/if}
             <button
               class="item edit"
               aria-label={t("device.editNamed", { name: device.name })}
@@ -162,7 +206,7 @@
       </ul>
     {/each}
     <div class="new">
-      {#each ["light", "switch"] as const as deviceClass (deviceClass)}
+      {#each ["light", "switch", "cover"] as const as deviceClass (deviceClass)}
         <button
           class="item add"
           disabled={!connected}
@@ -299,12 +343,42 @@
     cursor: default;
   }
 
-  /* The times of a switch are in the second row. */
-  .toggle {
+  /* The times of a switch and the buttons of a cover are in the second row. */
+  .toggle,
+  .cover {
     display: grid;
     grid-template-columns: 1fr auto;
     align-content: center;
     row-gap: 0;
+  }
+
+  .cover {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .actions {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.25rem;
+    margin-top: 0.375rem;
+  }
+
+  .actions button {
+    padding: 0.5rem 0.25rem;
+    border-radius: 0.25rem;
+    background: light-dark(#fff, #4b5052);
+    text-align: center;
+  }
+
+  /* The highlight of a moving cover is light in both color schemes. */
+  .on .actions button {
+    background: #fff;
+  }
+
+  .disabled .actions {
+    opacity: 0.5;
   }
 
   .disabled {

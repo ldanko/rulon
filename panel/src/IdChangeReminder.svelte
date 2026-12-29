@@ -13,9 +13,11 @@
      * identifier has in Home Assistant, always in the same order.
      */
     entities: (deviceId: string) => string[];
+    /** True if Home Assistant may count the energy of the device */
+    hasPower: boolean;
   }
 
-  const { id, from, to, entities }: Props = $props();
+  const { id, from, to, entities, hasPower }: Props = $props();
 
   const renamed = $derived(entities(to));
 </script>
@@ -33,7 +35,9 @@
       {/each}
     </ul>
     <p>{t("idChange.stayConnected")}</p>
-    <p>{t("idChange.energy")}</p>
+    {#if hasPower}
+      <p>{t("idChange.energy")}</p>
+    {/if}
   </div>
 {/if}
 

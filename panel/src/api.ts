@@ -25,16 +25,20 @@ export interface DeviceConfig {
   area: string | null;
   /** False keeps the device off and blocks its control. */
   enabled: boolean;
+  /** Text for the user, also with many lines */
+  note: string | null;
+}
+
+/** Settings of devices with one output that is on or off */
+export interface SingleOutputConfig extends DeviceConfig {
   output: number;
   /** Power that the device takes when it is on, without the multiplier */
   power_watts: number | null;
   /** Multiplier of the power, such as the number of bulbs. `null` means 1. */
   power_multiplier: number | null;
-  /** Text for the user, also with many lines */
-  note: string | null;
 }
 
-export interface LightConfig extends DeviceConfig {
+export interface LightConfig extends SingleOutputConfig {
   /** Input with the push button of the light */
   input: number | null;
   /**
@@ -50,7 +54,7 @@ export interface LightConfig extends DeviceConfig {
  */
 export const MAX_SWITCH_MINUTES = 23 * 60;
 
-export interface SwitchConfig extends DeviceConfig {
+export interface SwitchConfig extends SingleOutputConfig {
   /** How long a request to turn on is valid. It has no end with `null`. */
   request_valid_minutes: number | null;
   /** Longest time on. New requests do not extend it. */
@@ -59,10 +63,31 @@ export interface SwitchConfig extends DeviceConfig {
   pause_minutes: number | null;
 }
 
+export interface CoverConfig extends DeviceConfig {
+  output_open: number;
+  output_close: number;
+  /** Time of the whole way, with the turn of the slats */
+  travel_open_seconds: number;
+  travel_close_seconds: number;
+  /** How much longer than the whole way the output stays on */
+  travel_margin_seconds: number;
+  /** Time of the turn of the slats. Both are `null` without slats. */
+  tilt_open_seconds: number | null;
+  tilt_close_seconds: number | null;
+  /** Inputs with the push buttons. They are set together with `hold_ms`. */
+  input_open: number | null;
+  input_close: number | null;
+  /** How long a button must be held to move the cover only until the release */
+  hold_ms: number | null;
+  /** Pause with both outputs off before a change of the direction */
+  direction_pause_ms: number;
+}
+
 /** Configuration of a device in each class */
 export interface Configs {
   light: LightConfig;
   switch: SwitchConfig;
+  cover: CoverConfig;
 }
 
 export type DeviceClass = keyof Configs;
@@ -81,7 +106,15 @@ export interface Switch extends SwitchConfig {
   paused_until: number | null;
 }
 
-export type Device = Light | Switch;
+/** Movement of a cover. It is `stopped` also during the pause before one. */
+export type Motion = "stopped" | "opening" | "closing";
+
+export interface Cover extends CoverConfig {
+  class: "cover";
+  motion: Motion;
+}
+
+export type Device = Light | Switch | Cover;
 
 /** The server has rejected a setting of a device. */
 export class InvalidSetting extends Error {
@@ -103,6 +136,7 @@ export interface Handlers {
   onOutputs(outputs: Bit[]): void;
   onLights(lights: Light[]): void;
   onSwitches(switches: Switch[]): void;
+  onCovers(covers: Cover[]): void;
   onLost(): void;
 }
 
@@ -127,6 +161,17 @@ export function setSwitch(
 ): Promise<void> {
   const request = { on, override_pause: overridePause };
   return send("PUT", deviceUrl("switch", id), request);
+}
+
+/**
+ * Moves or stops a cover. The new state arrives through `followState`. The
+ * server rejects a movement while the push buttons block it.
+ */
+export function controlCover(
+  id: string,
+  action: "open" | "close" | "stop",
+): Promise<void> {
+  return send("PUT", deviceUrl("cover", id), { action });
 }
 
 /** Adds a device. The new list arrives through `followState`. */
@@ -167,6 +212,7 @@ export function replaceDeviceFile(file: File): Promise<void> {
 const CLASS_URLS: Record<DeviceClass, string> = {
   light: "/api/v1/lights",
   switch: "/api/v1/switches",
+  cover: "/api/v1/covers",
 };
 
 function deviceUrl(deviceClass: DeviceClass, id: string): string {
@@ -237,6 +283,11 @@ export function followState(handlers: Handlers): () => void {
       handlers.onSwitches(
         switches.map((state) => ({ ...state, class: "switch" })),
       );
+    });
+    source.addEventListener("covers", (event) => {
+      alive();
+      const covers: Omit<Cover, "class">[] = JSON.parse(event.data).covers;
+      handlers.onCovers(covers.map((cover) => ({ ...cover, class: "cover" })));
     });
     source.addEventListener("ping", alive);
     source.onerror = () => lost(RETRY_MS);

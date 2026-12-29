@@ -7,6 +7,9 @@
   "state": {
     "on": "wł.",
     "off": "wył.",
+    "stopped": "stoi",
+    "opening": "otwieranie",
+    "closing": "zamykanie",
     "failed": "Nie udało się zmienić stanu: {{name}}"
   },
   "io": {
@@ -55,6 +58,16 @@
     "paused": "przerwa do {{time, datetime(timeStyle: short)}}",
     "confirmOverride": "„{{name}}” ma przerwę do {{time, datetime(timeStyle: short)}}, bo osiągnął limit. Włączyć mimo to?"
   },
+  "cover": {
+    "add": "Dodaj osłonę",
+    "new": "Nowa osłona",
+    "editing": "Edycja osłony",
+    "open": "Otwórz",
+    "stop": "Stop",
+    "close": "Zamknij",
+    "enabledHint": "Nieaktywna osłona stoi i na nic nie reaguje.",
+    "confirmDelete": "Usunąć osłonę „{{name}}”? Jeśli się porusza, zatrzyma się."
+  },
   "settings": {
     "title": "Ustawienia",
     "close": "Zamknij"
@@ -83,6 +96,22 @@
     "maxOn": "Najdłużej włączony, min",
     "pause": "Potem przerwa, min",
     "limitHint": "Po tym czasie wyłącza i czeka przez czas przerwy. Puste: bez ograniczenia.",
+    "outputOpen": "Wyjście otwierania",
+    "outputClose": "Wyjście zamykania",
+    "travelOpen": "Czas otwierania, s",
+    "travelClose": "Czas zamykania, s",
+    "travelHint": "Cały przejazd od końca do końca, razem z obrotem lamelek.",
+    "travelMargin": "Zapas przejazdu, s",
+    "travelMarginHint": "O tyle dłużej wyjście jest włączone, aby osłona doszła do końca.",
+    "directionPause": "Przerwa przy zmianie kierunku, ms",
+    "directionPauseHint": "Przez ten czas oba wyjścia są wyłączone.",
+    "inputOpen": "Klawisz otwierania (opcjonalny)",
+    "inputClose": "Klawisz zamykania (opcjonalny)",
+    "hold": "Próg przytrzymania klawisza, ms",
+    "holdHint": "Po krótszym naciśnięciu osłona jedzie do końca, po dłuższym tylko do puszczenia. Wymagany, gdy są klawisze.",
+    "tiltOpen": "Obrót lamelek przy otwieraniu, s",
+    "tiltClose": "Obrót lamelek przy zamykaniu, s",
+    "tiltHint": "Puste: osłona bez lamelek.",
     "power": "Moc w watach",
     "multiplier": "Mnożnik",
     "totalPower": "{{power, number(maximumFractionDigits: 2)}} W × {{multiplier, number(maximumFractionDigits: 2)}} = {{total, number(maximumFractionDigits: 2)}} W",
@@ -124,6 +153,44 @@
     },
     "pause_minutes": {
       "invalid": "Podaj limit i przerwę, oba od 1 do {{max}}."
+    },
+    "output_open": {
+      "missing": "Nie ma takiego wyjścia.",
+      "taken": "To wyjście należy już do innego urządzenia."
+    },
+    "output_close": {
+      "invalid": "Wybierz inne wyjście niż do otwierania.",
+      "missing": "Nie ma takiego wyjścia.",
+      "taken": "To wyjście należy już do innego urządzenia."
+    },
+    "input_open": {
+      "invalid": "Podaj oba klawisze i próg przytrzymania.",
+      "missing": "Nie ma takiego wejścia."
+    },
+    "input_close": {
+      "invalid": "Wybierz inne wejście niż do otwierania.",
+      "missing": "Nie ma takiego wejścia."
+    },
+    "hold_ms": {
+      "invalid": "Podaj oba klawisze i próg przytrzymania."
+    },
+    "travel_open_seconds": {
+      "invalid": "Podaj liczbę większą od 0."
+    },
+    "travel_close_seconds": {
+      "invalid": "Podaj liczbę większą od 0."
+    },
+    "travel_margin_seconds": {
+      "invalid": "Podaj 0 albo więcej."
+    },
+    "tilt_open_seconds": {
+      "invalid": "Podaj oba czasy obrotu, większe od 0 i krótsze niż przejazd w tę samą stronę."
+    },
+    "tilt_close_seconds": {
+      "invalid": "Podaj oba czasy obrotu, większe od 0 i krótsze niż przejazd w tę samą stronę."
+    },
+    "direction_pause_ms": {
+      "invalid": "Podaj liczbę całkowitą większą od 0."
     },
     "power_watts": {
       "invalid": "Podaj liczbę większą od 0."

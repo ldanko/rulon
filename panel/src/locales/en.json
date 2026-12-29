@@ -7,6 +7,9 @@
   "state": {
     "on": "on",
     "off": "off",
+    "stopped": "stopped",
+    "opening": "opening",
+    "closing": "closing",
     "failed": "Could not change the state: {{name}}"
   },
   "io": {
@@ -53,6 +56,16 @@
     "paused": "pause until {{time, datetime(timeStyle: short)}}",
     "confirmOverride": "“{{name}}” is paused until {{time, datetime(timeStyle: short)}}, because it has reached its limit. Turn it on anyway?"
   },
+  "cover": {
+    "add": "Add cover",
+    "new": "New cover",
+    "editing": "Edit cover",
+    "open": "Open",
+    "stop": "Stop",
+    "close": "Close",
+    "enabledHint": "A disabled cover stays still and does not react to anything.",
+    "confirmDelete": "Delete cover “{{name}}”? If it is moving, it will stop."
+  },
   "settings": {
     "title": "Settings",
     "close": "Close"
@@ -81,6 +94,22 @@
     "maxOn": "Longest time on, min",
     "pause": "Then a pause, min",
     "limitHint": "After this time it turns off and waits for the time of the pause. Empty: no limit.",
+    "outputOpen": "Output that opens",
+    "outputClose": "Output that closes",
+    "travelOpen": "Opening time, s",
+    "travelClose": "Closing time, s",
+    "travelHint": "The whole way from end to end, with the turn of the slats.",
+    "travelMargin": "Extra travel time, s",
+    "travelMarginHint": "The output stays on this much longer, so that the cover reaches the end.",
+    "directionPause": "Pause before a change of direction, ms",
+    "directionPauseHint": "Both outputs are off during this time.",
+    "inputOpen": "Button that opens (optional)",
+    "inputClose": "Button that closes (optional)",
+    "hold": "Hold time of a button, ms",
+    "holdHint": "After a shorter press the cover moves the whole way, after a longer one only until the release. Required with buttons.",
+    "tiltOpen": "Turn of the slats when opening, s",
+    "tiltClose": "Turn of the slats when closing, s",
+    "tiltHint": "Empty: a cover without slats.",
     "power": "Power in watts",
     "multiplier": "Multiplier",
     "totalPower": "{{power, number(maximumFractionDigits: 2)}} W × {{multiplier, number(maximumFractionDigits: 2)}} = {{total, number(maximumFractionDigits: 2)}} W",
@@ -122,6 +151,44 @@
     },
     "pause_minutes": {
       "invalid": "Enter the limit and the pause, both from 1 to {{max}}."
+    },
+    "output_open": {
+      "missing": "There is no such output.",
+      "taken": "This output already belongs to another device."
+    },
+    "output_close": {
+      "invalid": "Choose another output than the one that opens.",
+      "missing": "There is no such output.",
+      "taken": "This output already belongs to another device."
+    },
+    "input_open": {
+      "invalid": "Set both buttons and the hold time.",
+      "missing": "There is no such input."
+    },
+    "input_close": {
+      "invalid": "Choose another input than the one that opens.",
+      "missing": "There is no such input."
+    },
+    "hold_ms": {
+      "invalid": "Set both buttons and the hold time."
+    },
+    "travel_open_seconds": {
+      "invalid": "Enter a number greater than 0."
+    },
+    "travel_close_seconds": {
+      "invalid": "Enter a number greater than 0."
+    },
+    "travel_margin_seconds": {
+      "invalid": "Enter 0 or more."
+    },
+    "tilt_open_seconds": {
+      "invalid": "Enter both times, greater than 0 and shorter than the travel in the same direction."
+    },
+    "tilt_close_seconds": {
+      "invalid": "Enter both times, greater than 0 and shorter than the travel in the same direction."
+    },
+    "direction_pause_ms": {
+      "invalid": "Enter a whole number greater than 0."
     },
     "power_watts": {
       "invalid": "Enter a number greater than 0."

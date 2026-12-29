@@ -10,7 +10,9 @@
     type Device,
     type DeviceClass,
     type DeviceConfig,
+    type SingleOutputConfig,
   } from "./api";
+  import { inputsOf, outputsOf, type UsedChannel } from "./channels";
   import { t } from "./i18n";
   import IdChangeReminder from "./IdChangeReminder.svelte";
 
@@ -40,13 +42,17 @@
   const edited = device;
   const editedLight = edited?.class === "light" ? edited : undefined;
   const editedSwitch = edited?.class === "switch" ? edited : undefined;
+  const editedCover = edited?.class === "cover" ? edited : undefined;
+  const editedSingle = editedLight ?? editedSwitch;
+  const hasPower = editedSingle?.power_watts != null;
   let name = $state(edited?.name ?? "");
   let area = $state(edited?.area ?? "");
   let enabled = $state(edited?.enabled ?? true);
-  let output = $state(edited?.output);
-  let power = $state(edited?.power_watts ?? null);
-  let multiplier = $state(edited?.power_multiplier ?? null);
   let note = $state(edited?.note ?? "");
+  // Only for lights and switches
+  let output = $state(editedSingle?.output);
+  let power = $state(editedSingle?.power_watts ?? null);
+  let multiplier = $state(editedSingle?.power_multiplier ?? null);
   // Only for lights
   let input = $state(editedLight?.input ?? null);
   let maxOutage = $state(editedLight?.max_outage_minutes ?? null);
@@ -54,6 +60,19 @@
   let requestValid = $state(editedSwitch?.request_valid_minutes ?? null);
   let maxOn = $state(editedSwitch?.max_on_minutes ?? null);
   let pause = $state(editedSwitch?.pause_minutes ?? null);
+  // Only for covers. A new cover has no suggested times, because they depend on
+  // its drive.
+  let outputOpen = $state(editedCover?.output_open);
+  let outputClose = $state(editedCover?.output_close);
+  let travelOpen = $state(editedCover?.travel_open_seconds ?? null);
+  let travelClose = $state(editedCover?.travel_close_seconds ?? null);
+  let travelMargin = $state(editedCover?.travel_margin_seconds ?? null);
+  let directionPause = $state(editedCover?.direction_pause_ms ?? null);
+  let inputOpen = $state(editedCover?.input_open ?? null);
+  let inputClose = $state(editedCover?.input_close ?? null);
+  let hold = $state(editedCover?.hold_ms ?? null);
+  let tiltOpen = $state(editedCover?.tilt_open_seconds ?? null);
+  let tiltClose = $state(editedCover?.tilt_close_seconds ?? null);
   // Undefined until the user changes the suggested identifier
   let typedId = $state(edited?.id);
 
@@ -63,6 +82,10 @@
   let form: HTMLFormElement;
 
   const id = $derived(typedId ?? suggestId(area, name));
+  // The buttons of a cover and their time work only together.
+  const hasButtons = $derived(
+    inputOpen != null || inputClose != null || hold != null,
+  );
   const areas = $derived(
     [...new Set(devices.map((other) => other.area))].filter(
       (other) => other !== null,
@@ -99,9 +122,9 @@
   /** Default IDs of the entities that the device has in Home Assistant */
   function entities(id: string): string[] {
     const device = `${deviceClass}.${id}`;
-    return edited?.power_watts == null
-      ? [device]
-      : [device, `sensor.${deviceClass}_${id}_power`];
+    return hasPower
+      ? [device, `sensor.${deviceClass}_${id}_power`]
+      : [device];
   }
 
   /** Expands the part of the form with a field that the browser rejects. */
@@ -119,12 +142,15 @@
     field?.focus();
   }
 
-  /** Names the other devices for which the condition is true. */
-  function names(condition: (other: Device) => boolean): string {
+  /** Names the other devices that use a channel. */
+  function owners(
+    channel: number,
+    channelsOf: (device: Device) => UsedChannel[],
+  ): string {
     return devices
       .filter(
         (other) =>
-          condition(other) &&
+          channelsOf(other).some(({ number }) => number === channel) &&
           !(other.class === edited?.class && other.id === edited.id),
       )
       .map((other) => (other.area ? `${other.area}, ${other.name}` : other.name))
@@ -153,28 +179,63 @@
 
   function save(event: SubmitEvent) {
     event.preventDefault();
-    if (output === undefined) return;
     // Empty fields may also be undefined.
     const common: DeviceConfig = {
       id,
       name: name.trim(),
       area: area.trim() || null,
       enabled,
+      note: note.trim() || null,
+    };
+    if (deviceClass === "cover") {
+      saveCover(common);
+      return;
+    }
+    if (output === undefined) return;
+    const single: SingleOutputConfig = {
+      ...common,
       output,
       power_watts: power ?? null,
       power_multiplier: multiplier ?? null,
-      note: note.trim() || null,
     };
     if (deviceClass === "light") {
-      send("light", { ...common, input, max_outage_minutes: maxOutage ?? null });
+      send("light", { ...single, input, max_outage_minutes: maxOutage ?? null });
     } else {
       send("switch", {
-        ...common,
+        ...single,
         request_valid_minutes: requestValid ?? null,
         max_on_minutes: maxOn ?? null,
         pause_minutes: pause ?? null,
       });
     }
+  }
+
+  function saveCover(common: DeviceConfig) {
+    // The browser requires these fields.
+    if (
+      outputOpen === undefined ||
+      outputClose === undefined ||
+      travelOpen == null ||
+      travelClose == null ||
+      travelMargin == null ||
+      directionPause == null
+    ) {
+      return;
+    }
+    send("cover", {
+      ...common,
+      output_open: outputOpen,
+      output_close: outputClose,
+      travel_open_seconds: travelOpen,
+      travel_close_seconds: travelClose,
+      travel_margin_seconds: travelMargin,
+      tilt_open_seconds: tiltOpen ?? null,
+      tilt_close_seconds: tiltClose ?? null,
+      input_open: inputOpen,
+      input_close: inputClose,
+      hold_ms: hold ?? null,
+      direction_pause_ms: directionPause,
+    });
   }
 
   function send<C extends DeviceClass>(deviceClass: C, config: Configs[C]) {
@@ -205,6 +266,24 @@
       {describe(invalid)}
     </p>
   {/if}
+{/snippet}
+
+{#snippet outputOptions()}
+  <option value={undefined} disabled>{t("form.choose")}</option>
+  {#each { length: outputCount }, number}
+    {const owner = $derived(owners(number, outputsOf))}
+    <option value={number} disabled={owner !== ""}>
+      {owner ? t("form.outputTaken", { number, owner }) : number}
+    </option>
+  {/each}
+{/snippet}
+
+{#snippet inputOptions()}
+  <option value={null}>{t("form.none")}</option>
+  {#each { length: inputCount }, number}
+    {const owner = $derived(owners(number, inputsOf))}
+    <option value={number}>{number}{owner && ` – ${owner}`}</option>
+  {/each}
 {/snippet}
 
 <!-- The form stays open while saving to show the result. -->
@@ -251,37 +330,155 @@
         <option value={area}></option>
       {/each}
     </datalist>
-    <div>
-      <label>
-        {t("form.output")}
-        <select bind:value={output} {...status("output")} required>
-          <option value={undefined} disabled>{t("form.choose")}</option>
-          {#each { length: outputCount }, number}
-            {const owner = $derived(
-              names((other) => other.output === number),
-            )}
-            <option value={number} disabled={owner !== ""}>
-              {owner ? t("form.outputTaken", { number, owner }) : number}
-            </option>
-          {/each}
-        </select>
-      </label>
-      {@render problem("output")}
-    </div>
+    {#if deviceClass === "cover"}
+      <div>
+        <div class="pair">
+          <label>
+            {t("form.outputOpen")}
+            <select
+              bind:value={outputOpen}
+              required
+              {...status("output_open")}
+            >
+              {@render outputOptions()}
+            </select>
+          </label>
+          <label>
+            {t("form.outputClose")}
+            <select
+              bind:value={outputClose}
+              required
+              {...status("output_close")}
+            >
+              {@render outputOptions()}
+            </select>
+          </label>
+        </div>
+        {@render problem("output_open")}
+        {@render problem("output_close")}
+      </div>
+      <div>
+        <div class="pair">
+          <label>
+            {t("form.travelOpen")}
+            <input
+              type="number"
+              min="0"
+              step="any"
+              required
+              bind:value={travelOpen}
+              aria-describedby="cover-travel-hint"
+              {...status("travel_open_seconds")}
+            />
+          </label>
+          <label>
+            {t("form.travelClose")}
+            <input
+              type="number"
+              min="0"
+              step="any"
+              required
+              bind:value={travelClose}
+              aria-describedby="cover-travel-hint"
+              {...status("travel_close_seconds")}
+            />
+          </label>
+        </div>
+        {@render problem("travel_open_seconds")}
+        {@render problem("travel_close_seconds")}
+        <p id="cover-travel-hint">{t("form.travelHint")}</p>
+      </div>
+      <div>
+        <label>
+          {t("form.travelMargin")}
+          <input
+            type="number"
+            min="0"
+            step="any"
+            required
+            bind:value={travelMargin}
+            aria-describedby="cover-margin-hint"
+            {...status("travel_margin_seconds")}
+          />
+        </label>
+        {@render problem("travel_margin_seconds")}
+        <p id="cover-margin-hint">{t("form.travelMarginHint")}</p>
+      </div>
+      <div>
+        <label>
+          {t("form.directionPause")}
+          <input
+            type="number"
+            min="1"
+            step="1"
+            required
+            bind:value={directionPause}
+            aria-describedby="cover-pause-hint"
+            {...status("direction_pause_ms")}
+          />
+        </label>
+        {@render problem("direction_pause_ms")}
+        <p id="cover-pause-hint">{t("form.directionPauseHint")}</p>
+      </div>
+      <div>
+        <div class="pair">
+          <label>
+            {t("form.inputOpen")}
+            <select
+              bind:value={inputOpen}
+              required={hasButtons}
+              {...status("input_open")}
+            >
+              {@render inputOptions()}
+            </select>
+          </label>
+          <label>
+            {t("form.inputClose")}
+            <select
+              bind:value={inputClose}
+              required={hasButtons}
+              {...status("input_close")}
+            >
+              {@render inputOptions()}
+            </select>
+          </label>
+        </div>
+        {@render problem("input_open")}
+        {@render problem("input_close")}
+      </div>
+      <div>
+        <label>
+          {t("form.hold")}
+          <input
+            type="number"
+            min="0"
+            step="1"
+            required={hasButtons}
+            bind:value={hold}
+            aria-describedby="cover-hold-hint"
+            {...status("hold_ms")}
+          />
+        </label>
+        {@render problem("hold_ms")}
+        <p id="cover-hold-hint">{t("form.holdHint")}</p>
+      </div>
+    {:else}
+      <div>
+        <label>
+          {t("form.output")}
+          <select bind:value={output} {...status("output")} required>
+            {@render outputOptions()}
+          </select>
+        </label>
+        {@render problem("output")}
+      </div>
+    {/if}
     {#if deviceClass === "light"}
       <div>
         <label>
           {t("form.input")}
           <select bind:value={input} {...status("input")}>
-            <option value={null}>{t("form.none")}</option>
-            {#each { length: inputCount }, number}
-              {const owner = $derived(
-                  names(
-                    (other) => other.class === "light" && other.input === number,
-                  ),
-                )}
-              <option value={number}>{number}{owner && ` – ${owner}`}</option>
-            {/each}
+            {@render inputOptions()}
           </select>
         </label>
         {@render problem("input")}
@@ -307,6 +504,7 @@
           from={edited.id}
           to={id}
           {entities}
+          {hasPower}
         />
       {/if}
     </div>
@@ -338,7 +536,7 @@
           </label>
           <p id="light-max-outage-hint">{t("form.maxOutageHint")}</p>
         </div>
-      {:else}
+      {:else if deviceClass === "switch"}
         <div>
           <label>
             {t("form.requestValid")}
@@ -389,46 +587,80 @@
           {@render problem("pause_minutes")}
           <p id="switch-limit-hint">{t("form.limitHint")}</p>
         </div>
-      {/if}
-      <div>
-        <div class="pair">
-          <label>
-            {t("form.power")}
-            <input
-              type="number"
-              min="0"
-              step="any"
-              bind:value={power}
-              required={multiplier != null}
-              aria-describedby="device-power-hint"
-              {...status("power_watts")}
-            />
-          </label>
-          <label>
-            {t("form.multiplier")}
-            <input
-              type="number"
-              min="0"
-              step="any"
-              bind:value={multiplier}
-              aria-describedby="device-power-hint"
-              {...status("power_multiplier")}
-            />
-          </label>
+      {:else}
+        <div>
+          <div class="pair">
+            <label>
+              {t("form.tiltOpen")}
+              <input
+                type="number"
+                min="0"
+                step="any"
+                required={tiltClose != null}
+                bind:value={tiltOpen}
+                aria-describedby="cover-tilt-hint"
+                {...status("tilt_open_seconds")}
+              />
+            </label>
+            <label>
+              {t("form.tiltClose")}
+              <input
+                type="number"
+                min="0"
+                step="any"
+                required={tiltOpen != null}
+                bind:value={tiltClose}
+                aria-describedby="cover-tilt-hint"
+                {...status("tilt_close_seconds")}
+              />
+            </label>
+          </div>
+          {@render problem("tilt_open_seconds")}
+          {@render problem("tilt_close_seconds")}
+          <p id="cover-tilt-hint">{t("form.tiltHint")}</p>
         </div>
-        {@render problem("power_watts")}
-        {@render problem("power_multiplier")}
-        {#if power != null && multiplier != null}
-          <output>
-            {t("form.totalPower", {
-              power,
-              multiplier,
-              total: power * multiplier,
-            })}
-          </output>
-        {/if}
-        <p id="device-power-hint">{t(`${deviceClass}.powerHint`)}</p>
-      </div>
+      {/if}
+      {#if deviceClass !== "cover"}
+        <div>
+          <div class="pair">
+            <label>
+              {t("form.power")}
+              <input
+                type="number"
+                min="0"
+                step="any"
+                bind:value={power}
+                required={multiplier != null}
+                aria-describedby="device-power-hint"
+                {...status("power_watts")}
+              />
+            </label>
+            <label>
+              {t("form.multiplier")}
+              <input
+                type="number"
+                min="0"
+                step="any"
+                bind:value={multiplier}
+                aria-describedby="device-power-hint"
+                {...status("power_multiplier")}
+              />
+            </label>
+          </div>
+          {@render problem("power_watts")}
+          {@render problem("power_multiplier")}
+          {#if power != null && multiplier != null}
+            <output>
+              {t("form.totalPower", {
+                power,
+                multiplier,
+                total: power * multiplier,
+              })}
+            </output>
+          {/if}
+          <p id="device-power-hint">{t(`${deviceClass}.powerHint`)}</p>
+        </div>
+      {/if}
       <div>
         <label>
           {t("form.note")}
