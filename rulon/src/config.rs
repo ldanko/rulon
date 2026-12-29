@@ -4,6 +4,7 @@ use std::{
     fmt::{self, Debug, Formatter},
     fs,
     io::ErrorKind,
+    iter,
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
 };
@@ -181,6 +182,39 @@ pub struct DevicesConfig {
     pub switches: Vec<SwitchConfig>,
 }
 
+/// Numbers of the outputs of a device.
+#[derive(Debug, Clone, Copy)]
+pub enum Outputs {
+    /// The device has one output.
+    Single(usize),
+    /// The device has an output for each direction of its drive.
+    #[expect(dead_code, reason = "covers will use it")]
+    Dual {
+        /// Output that opens
+        open: usize,
+        /// Output that closes
+        close: usize,
+    },
+}
+
+impl Outputs {
+    /// Returns each output with the field that sets it.
+    fn fields(self) -> impl Iterator<Item = (Field, usize)> {
+        let (first, second) = match self {
+            Outputs::Single(output) => ((Field::Output, output), None),
+            Outputs::Dual { open, close } => {
+                ((Field::OutputOpen, open), Some((Field::OutputClose, close)))
+            }
+        };
+        iter::once(first).chain(second)
+    }
+
+    /// Returns the numbers of all outputs.
+    pub fn numbers(self) -> impl Iterator<Item = usize> {
+        self.fields().map(|(_, number)| number)
+    }
+}
+
 /// Settings that devices of every class have.
 #[derive(Debug, Clone, Copy)]
 pub struct DeviceSettings<'a> {
@@ -191,7 +225,7 @@ pub struct DeviceSettings<'a> {
     pub name: &'a str,
     pub area: Option<&'a str>,
     pub enabled: bool,
-    pub output: usize,
+    pub outputs: Outputs,
     pub power_watts: Option<f64>,
     pub power_multiplier: Option<f64>,
     pub note: Option<&'a str>,
@@ -228,7 +262,7 @@ pub trait DeviceConfig: Sized + Send + 'static {
         let settings = self.settings();
         settings
             .check_identity(others)
-            .and_then(|()| settings.check_output(others, output_bits))
+            .and_then(|()| settings.check_outputs(others, output_bits))
             .and_then(|()| self.check_own(input_bits))
             .and_then(|()| settings.check_description())
             .map_err(|(field, code, problem)| InvalidSetting {
@@ -342,6 +376,10 @@ pub enum Field {
     Area,
     /// Output number
     Output,
+    /// Number of the output that opens
+    OutputOpen,
+    /// Number of the output that closes
+    OutputClose,
     /// Input number
     Input,
     /// Time after which a request to turn on expires
@@ -419,15 +457,16 @@ impl DeviceSettings<'_> {
         Ok(())
     }
 
-    fn check_output(&self, others: &DevicesConfig, output_bits: usize) -> Result<(), Problem> {
-        let output = self.output;
-        if output >= output_bits {
-            let problem = format!("output {output} does not exist");
-            return Err((Field::Output, Code::Missing, problem));
-        }
-        if let Some(owner) = others.devices().find(|other| other.output == output) {
-            let problem = format!("output {output} belongs to {} {:?}", owner.class, owner.id);
-            return Err((Field::Output, Code::Taken, problem));
+    fn check_outputs(&self, others: &DevicesConfig, output_bits: usize) -> Result<(), Problem> {
+        for (field, output) in self.outputs.fields() {
+            if output >= output_bits {
+                let problem = format!("output {output} does not exist");
+                return Err((field, Code::Missing, problem));
+            }
+            if let Some(owner) = others.output_owner(output) {
+                let problem = format!("output {output} belongs to {} {:?}", owner.class, owner.id);
+                return Err((field, Code::Taken, problem));
+            }
         }
         Ok(())
     }
@@ -469,7 +508,7 @@ impl DeviceConfig for LightConfig {
             name: &self.name,
             area: self.area.as_deref(),
             enabled: self.enabled,
-            output: self.output,
+            outputs: Outputs::Single(self.output),
             power_watts: self.power_watts,
             power_multiplier: self.power_multiplier,
             note: self.note.as_deref(),
@@ -505,7 +544,7 @@ impl DeviceConfig for SwitchConfig {
             name: &self.name,
             area: self.area.as_deref(),
             enabled: self.enabled,
-            output: self.output,
+            outputs: Outputs::Single(self.output),
             power_watts: self.power_watts,
             power_multiplier: self.power_multiplier,
             note: self.note.as_deref(),
@@ -553,7 +592,13 @@ impl DevicesConfig {
 
     /// Checks whether a device uses the output, even if the device is disabled.
     pub fn uses_output(&self, number: usize) -> bool {
-        self.devices().any(|device| device.output == number)
+        self.output_owner(number).is_some()
+    }
+
+    /// Returns the device that uses the output.
+    fn output_owner(&self, number: usize) -> Option<DeviceSettings<'_>> {
+        self.devices()
+            .find(|device| device.outputs.numbers().any(|output| output == number))
     }
 
     /// Returns the common settings of the devices of all classes.

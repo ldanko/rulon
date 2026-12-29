@@ -103,11 +103,13 @@ impl Devices {
         outputs: &mut ProcessDataView,
     ) {
         let previous = mem::replace(self, devices);
-        for device in previous.config.devices() {
-            self.set_free_output(device.output, false, outputs);
+        let used = previous.config.devices();
+        for output in used.flat_map(|device| device.outputs.numbers()) {
+            self.set_free_output(output, false, outputs);
         }
-        for device in self.config.devices().filter(|device| !device.enabled) {
-            outputs.set(device.output, false);
+        let disabled = self.config.devices().filter(|device| !device.enabled);
+        for output in disabled.flat_map(|device| device.outputs.numbers()) {
+            outputs.set(output, false);
         }
         self.switches.take_over(&previous.switches, outputs);
         // New buttons start as pressed. Read them now to notice a press that

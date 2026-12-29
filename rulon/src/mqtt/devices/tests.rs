@@ -2,6 +2,7 @@ use rstest::rstest;
 use serde_json::Value;
 
 use super::*;
+use crate::config::Outputs;
 
 fn device(class: &'static str) -> DeviceSettings<'static> {
     DeviceSettings {
@@ -10,7 +11,7 @@ fn device(class: &'static str) -> DeviceSettings<'static> {
         name: "Główne",
         area: Some("Gabinet"),
         enabled: true,
-        output: 50,
+        outputs: Outputs::Single(50),
         power_watts: None,
         power_multiplier: None,
         note: None,
