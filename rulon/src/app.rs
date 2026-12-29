@@ -76,6 +76,10 @@ pub enum AppError {
          override_pause turns it on"
     )]
     PausedSwitch(String),
+    /// Both buttons of the cover were pressed and it does not move until they are
+    /// released.
+    #[error("cover {0:?} does not move until both its buttons are released")]
+    LockedCover(String),
     /// A setting of a device breaks a rule.
     #[error(transparent)]
     InvalidSetting(#[from] InvalidSetting),
@@ -333,10 +337,14 @@ impl App {
     ///
     /// # Errors
     ///
-    /// Returns an error if the cover does not exist or is disabled, or the loop
-    /// has stopped.
+    /// Returns an error if the cover does not exist or is disabled, it should
+    /// move while its buttons lock it, or the loop has stopped.
     pub fn control_cover(&self, id: &str, action: CoverAction) -> Result<(), AppError> {
-        check_enabled::<CoverConfig>(&self.state.borrow().devices, id)?;
+        let state = self.state.borrow().clone();
+        check_enabled::<CoverConfig>(&state.devices, id)?;
+        if action != CoverAction::Stop && state.covers.is_locked(id) {
+            return Err(AppError::LockedCover(id.to_owned()));
+        }
         self.send(Command::ControlCover {
             id: id.to_owned(),
             action,

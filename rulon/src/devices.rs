@@ -62,7 +62,7 @@ impl Devices {
     ) {
         self.lights.update(inputs, outputs);
         self.switches.update(now, outputs);
-        self.covers.update(now, outputs);
+        self.covers.update(now, inputs, outputs);
     }
 
     /// Turns a light on or off. The identifier of an unknown or disabled light
@@ -84,7 +84,8 @@ impl Devices {
     }
 
     /// Opens, closes or stops a cover. The identifier of an unknown or disabled
-    /// cover has no effect.
+    /// cover has no effect, and neither has a request to move a cover that is
+    /// locked by its buttons.
     pub fn control_cover(
         &mut self,
         id: &str,
@@ -117,7 +118,7 @@ impl Devices {
     /// Other outputs keep their state, except that a switch starts turned off on
     /// an output that had no switch before, and a cover stops unless its
     /// configuration is the same. A button that is held during the change has no
-    /// effect until it is pressed again.
+    /// effect until it is pressed again, except on such an unchanged cover.
     pub fn replace(
         &mut self,
         devices: Devices,

@@ -409,7 +409,7 @@ async fn edited_covers_apply_at_once_and_stop(#[case] use_mcp: bool) {
     let router = running_application(file.clone()).await;
     let blind = json!({"id": "blind", "name": "Blind", "enabled": true, "output_open": 88, "output_close": 89, "travel_open_seconds": 41.5, "travel_close_seconds": 40, "travel_margin_seconds": 2, "direction_pause_ms": 600});
     let curtain = json!({"id": "curtain", "name": "Curtain", "enabled": true, "output_open": 60, "output_close": 61, "travel_open_seconds": 20, "travel_close_seconds": 20, "travel_margin_seconds": 0, "direction_pause_ms": 600});
-    let renamed = json!({"id": "office", "name": "Office", "area": "Office", "enabled": true, "output_open": 88, "output_close": 89, "travel_open_seconds": 41.5, "travel_close_seconds": 40.0, "travel_margin_seconds": 2.0, "tilt_open_seconds": 1.5, "tilt_close_seconds": 1.25, "direction_pause_ms": 700, "note": "Somfy"});
+    let renamed = json!({"id": "office", "name": "Office", "area": "Office", "enabled": true, "output_open": 88, "output_close": 89, "travel_open_seconds": 41.5, "travel_close_seconds": 40.0, "travel_margin_seconds": 2.0, "tilt_open_seconds": 1.5, "tilt_close_seconds": 1.25, "input_open": 80, "input_close": 81, "hold_ms": 400, "direction_pause_ms": 700, "note": "Somfy"});
     let call = async |tool: &str, arguments: Value, method: &str, path: &str, body: &Value| {
         if use_mcp {
             call_tool(&router, tool, arguments).await.unwrap();

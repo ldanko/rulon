@@ -86,7 +86,7 @@ pub enum Command {
         /// Requested state
         request: SwitchRequest,
     },
-    /// Opens, closes or stops a cover.
+    /// Opens, closes or stops a cover. A cover locked by its buttons only stops.
     ControlCover {
         /// Identifier of the cover
         id: String,

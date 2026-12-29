@@ -3,6 +3,9 @@
 //! A cover has a drive with a separate output for each direction. The outputs
 //! follow the state of the drive, which has at most one direction, so they are
 //! never on together. All times come from the configuration of the cover.
+//!
+//! A cover may have two push buttons, which work without Home Assistant, the
+//! broker and the panel.
 
 use std::{
     sync::Arc,
@@ -13,7 +16,7 @@ use kbus::ProcessDataView;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::config::CoverConfig;
+use crate::{config::CoverConfig, devices::button::Button};
 
 #[cfg(test)]
 mod tests;
@@ -90,6 +93,77 @@ enum Drive {
     },
 }
 
+/// Two push buttons of a cover.
+#[derive(Debug, Clone, PartialEq)]
+struct CoverButtons {
+    open: Button,
+    close: Button,
+    /// Shortest time of holding a button
+    hold: Duration,
+    /// Press that has started the movement. Its release may stop the cover.
+    started: Option<(Direction, Instant)>,
+    /// True since both buttons were pressed until both are released
+    locked: bool,
+}
+
+impl CoverButtons {
+    /// Creates the buttons from a checked configuration, if the cover has them.
+    fn new(config: &CoverConfig) -> Option<CoverButtons> {
+        Some(CoverButtons {
+            open: Button::new(config.input_open?),
+            close: Button::new(config.input_close?),
+            hold: Duration::from_millis(config.hold_ms?.into()),
+            started: None,
+            locked: false,
+        })
+    }
+
+    /// Reads the inputs and returns what the cover should do now. A press starts
+    /// only a cover at rest, any other one stops it.
+    fn update(
+        &mut self,
+        now: Instant,
+        at_rest: bool,
+        inputs: &ProcessDataView,
+    ) -> Option<CoverAction> {
+        let opens = self.open.update(inputs);
+        let closes = self.close.update(inputs);
+
+        if self.open.is_pressed() && self.close.is_pressed() {
+            self.locked = true;
+            self.started = None;
+            return Some(CoverAction::Stop);
+        }
+        if self.locked {
+            self.locked = self.open.is_pressed() || self.close.is_pressed();
+            return None;
+        }
+        if opens || closes {
+            if !at_rest {
+                self.started = None;
+                return Some(CoverAction::Stop);
+            }
+            let (direction, action) = if opens {
+                (Direction::Open, CoverAction::Open)
+            } else {
+                (Direction::Close, CoverAction::Close)
+            };
+            self.started = Some((direction, now));
+            return Some(action);
+        }
+        let (direction, since) = self.started?;
+        let button = match direction {
+            Direction::Open => &self.open,
+            Direction::Close => &self.close,
+        };
+        if button.is_pressed() {
+            return None;
+        }
+        self.started = None;
+        (now.duration_since(since) >= self.hold).then_some(CoverAction::Stop)
+    }
+}
+
 /// A cover with a drive on two outputs.
 #[derive(Debug, Clone)]
 struct Cover {
@@ -97,13 +171,16 @@ struct Cover {
     /// texts in the configuration
     config: Arc<CoverConfig>,
     drive: Drive,
+    buttons: Option<CoverButtons>,
 }
 
 /// Compares the configurations only by their address. The K-Bus loop looks for
 /// changes in every cycle, and a configuration never changes in place.
 impl PartialEq for Cover {
     fn eq(&self, other: &Cover) -> bool {
-        Arc::ptr_eq(&self.config, &other.config) && self.drive == other.drive
+        Arc::ptr_eq(&self.config, &other.config)
+            && self.drive == other.drive
+            && self.buttons == other.buttons
     }
 }
 
@@ -112,6 +189,7 @@ impl Cover {
         Cover {
             config: Arc::new(config.clone()),
             drive: Drive::New,
+            buttons: CoverButtons::new(config),
         }
     }
 
@@ -139,9 +217,30 @@ impl Cover {
         Duration::from_millis(self.config.direction_pause_ms.into())
     }
 
+    /// Returns true if the cover neither moves nor waits to move.
+    fn at_rest(&self) -> bool {
+        matches!(self.drive, Drive::New | Drive::Stopped { next: None, .. })
+    }
+
+    /// Returns true if the buttons block all movements.
+    fn is_locked(&self) -> bool {
+        self.buttons.as_ref().is_some_and(|buttons| buttons.locked)
+    }
+
+    /// Reads the buttons and moves the drive on.
+    fn update(&mut self, now: Instant, inputs: &ProcessDataView, outputs: &mut ProcessDataView) {
+        let at_rest = self.at_rest();
+        if let Some(buttons) = &mut self.buttons
+            && let Some(action) = buttons.update(now, at_rest, inputs)
+        {
+            self.request(action, now);
+        }
+        self.update_drive(now, outputs);
+    }
+
     /// Ends the movement that has lasted long enough and starts the next one
     /// after the pause.
-    fn update(&mut self, now: Instant, outputs: &mut ProcessDataView) {
+    fn update_drive(&mut self, now: Instant, outputs: &mut ProcessDataView) {
         match self.drive {
             Drive::New => {
                 self.drive = Drive::Stopped {
@@ -181,7 +280,20 @@ impl Cover {
         self.drive = Drive::Stopped { since, last, next };
     }
 
+    /// Executes a request from outside. It takes over a movement started by
+    /// a button, so a release of the button does not stop the cover anymore.
     fn control(&mut self, action: CoverAction, now: Instant, outputs: &mut ProcessDataView) {
+        if self.is_locked() && action != CoverAction::Stop {
+            return;
+        }
+        if let Some(buttons) = &mut self.buttons {
+            buttons.started = None;
+        }
+        self.request(action, now);
+        self.update_drive(now, outputs);
+    }
+
+    fn request(&mut self, action: CoverAction, now: Instant) {
         let requested = match action {
             CoverAction::Open => Some(Direction::Open),
             CoverAction::Close => Some(Direction::Close),
@@ -195,7 +307,6 @@ impl Cover {
         if current.is_none() || current != requested {
             self.stop(now, requested);
         }
-        self.update(now, outputs);
     }
 
     /// Sets both outputs. Nothing else turns on the outputs of a cover.
@@ -221,17 +332,30 @@ impl Covers {
         }
     }
 
-    /// Stops and starts the drives whose time has come.
-    pub fn update(&mut self, now: Instant, outputs: &mut ProcessDataView) {
+    /// Returns true if a cover does not move because both its buttons were
+    /// pressed and at least one of them has not been released yet.
+    pub fn is_locked(&self, id: &str) -> bool {
+        let mut covers = self.covers.iter();
+        covers.any(|cover| cover.config.id == id && cover.is_locked())
+    }
+
+    /// Reads the buttons, and stops and starts the drives whose time has come.
+    pub fn update(
+        &mut self,
+        now: Instant,
+        inputs: &ProcessDataView,
+        outputs: &mut ProcessDataView,
+    ) {
         for cover in &mut self.covers {
-            cover.update(now, outputs);
+            cover.update(now, inputs, outputs);
         }
     }
 
     /// Opens, closes or stops a cover. A cover that moves in the other direction
     /// stops and starts again after its pause.
     ///
-    /// The identifier of an unknown or disabled cover has no effect.
+    /// The identifier of an unknown or disabled cover has no effect, and neither
+    /// has a request to move a cover that is locked by its buttons.
     pub fn control(
         &mut self,
         id: &str,
@@ -253,7 +377,7 @@ impl Covers {
         for previous in &previous.covers {
             let mut covers = self.covers.iter_mut();
             if let Some(cover) = covers.find(|cover| cover.config == previous.config) {
-                cover.drive = previous.drive;
+                *cover = previous.clone();
             } else {
                 outputs.set(previous.config.output_open, false);
                 outputs.set(previous.config.output_close, false);

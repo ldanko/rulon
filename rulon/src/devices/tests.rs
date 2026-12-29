@@ -151,7 +151,8 @@ fn new_switch_turns_its_output_off() {
     assert_eq!(outputs.iter_ones().collect::<Vec<_>>(), [4]);
 }
 
-/// Creates a cover on outputs 1 and 2 that moves for 3 seconds at most.
+/// Creates a cover on outputs 1 and 2 that moves for 3 seconds at most, with
+/// buttons on inputs 1 and 2.
 fn blind() -> CoverConfig {
     CoverConfig {
         id: "blind".to_owned(),
@@ -165,6 +166,9 @@ fn blind() -> CoverConfig {
         travel_margin_seconds: 2.0,
         tilt_open_seconds: None,
         tilt_close_seconds: None,
+        input_open: Some(1),
+        input_close: Some(2),
+        hold_ms: Some(500),
         direction_pause_ms: 600,
         note: None,
     }
@@ -240,8 +244,37 @@ fn light_on(output: usize) -> Vec<LightConfig> {
     devices(&[("desk", output, 1)]).config().lights.clone()
 }
 
-/// Sends random requests and changes of the configuration to a cover for
-/// 40 minutes of its time, and checks its two outputs in each cycle.
+#[rstest]
+#[case::other_device(|config: &mut DevicesConfig| config.lights = light_on(5), true)]
+#[case::same_cover(|config: &mut DevicesConfig| config.covers[0].name.push('2'), false)]
+fn button_held_during_a_change_never_starts_a_cover(
+    #[case] change: fn(&mut DevicesConfig),
+    #[case] keeps_moving: bool,
+) {
+    let start = Instant::now();
+    let at = |millis| start + Duration::from_millis(millis);
+    let mut inputs = bitbox![u8, Lsb0; 0; 8];
+    let mut outputs = bitbox![u8, Lsb0; 0; 8];
+    let mut current = with_covers(vec![blind()]);
+    current.update(start, &inputs, &mut outputs);
+    inputs.set(1, true);
+    current.update(at(1000), &inputs, &mut outputs);
+
+    let mut config = DevicesConfig::clone(current.config());
+    change(&mut config);
+    let latest = Devices::new(Arc::new(config));
+    current.replace(latest, at(1100), &inputs, &mut outputs);
+    current.update(at(2500), &inputs, &mut outputs);
+    assert_eq!(outputs[1], keeps_moving);
+
+    // The cover that still moves knows that this is the end of a hold.
+    inputs.set(1, false);
+    current.update(at(2600), &inputs, &mut outputs);
+    assert_eq!(outputs.count_ones(), 0);
+}
+
+/// Sends random requests, presses and changes of the configuration to a cover
+/// for 40 minutes of its time, and checks its two outputs in each cycle.
 #[test]
 fn random_requests_never_break_the_rules_of_the_drive() {
     const CYCLE: Duration = Duration::from_millis(10);
@@ -271,7 +304,7 @@ fn random_requests_never_break_the_rules_of_the_drive() {
         vec![],
     ];
 
-    let inputs = bitbox![u8, Lsb0; 0; 8];
+    let mut inputs = bitbox![u8, Lsb0; 0; 8];
     let mut outputs = bitbox![u8, Lsb0; 0; 8];
     let mut current = with_covers(vec![blind()]);
     let start = Instant::now();
@@ -280,8 +313,16 @@ fn random_requests_never_break_the_rules_of_the_drive() {
     let mut started = [0; 2];
     let mut changes_of_direction = 0;
     let mut whole_moves = 0;
+    let mut both_pressed = 0;
     for cycle in 1..=240_000 {
         let now = start + cycle * CYCLE;
+        for input in [1, 2] {
+            // Presses are shorter than the time between them.
+            if random(if inputs[input] { 60 } else { 600 }) == 0 {
+                let pressed = inputs[input];
+                inputs.set(input, !pressed);
+            }
+        }
         current.update(now, &inputs, &mut outputs);
         match random(400) {
             0..=2 => current.control_cover("blind", CoverAction::Open, now, &mut outputs),
@@ -295,6 +336,10 @@ fn random_requests_never_break_the_rules_of_the_drive() {
         }
 
         assert!(!(outputs[1] && outputs[2]), "both directions are on");
+        if inputs[1] && inputs[2] {
+            both_pressed += 1;
+            assert_eq!(outputs.count_ones(), 0, "both buttons are pressed");
+        }
         for index in 0..2 {
             if !outputs[index + 1] {
                 continue;
@@ -317,4 +362,5 @@ fn random_requests_never_break_the_rules_of_the_drive() {
     // The sequence has reached what the test is about.
     assert!(changes_of_direction > 100, "{changes_of_direction}");
     assert!(whole_moves > 10, "{whole_moves}");
+    assert!(both_pressed > 100, "{both_pressed}");
 }

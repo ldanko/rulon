@@ -166,7 +166,7 @@ fn times_of_a_switch_are_checked(#[case] settings: &str, #[case] expected: Optio
     assert_eq!(field, expected);
 }
 
-/// A blind that opens on output 0, closes on output 1 and has slats.
+/// A blind that opens on output 0, closes on output 1 and has slats and buttons.
 const BLIND: &str = r#"
     [[covers]]
     id = "blind"
@@ -179,6 +179,9 @@ const BLIND: &str = r#"
     travel_margin_seconds = 2
     tilt_open_seconds = 1.5
     tilt_close_seconds = 1.2
+    input_open = 5
+    input_close = 6
+    hold_ms = 350
     direction_pause_ms = 700
 "#;
 
@@ -221,6 +224,19 @@ const BLIND: &str = r#"
 #[case::zero_tilt("= 1.5", "= 0", Some((Field::TiltOpenSeconds, Code::Invalid)))]
 #[case::tilt_equal_to_opening("= 1.5", "= 41.5", Some((Field::TiltOpenSeconds, Code::Invalid)))]
 #[case::tilt_equal_to_closing("= 1.2", "= 40", Some((Field::TiltCloseSeconds, Code::Invalid)))]
+#[case::no_buttons("input_open = 5\n    input_close = 6\n    hold_ms = 350", "", None)]
+#[case::zero_hold("= 350", "= 0", None)]
+#[case::shared_button("input_open = 5", "input_open = 7", None)]
+#[case::only_closing_button("input_open = 5", "", Some((Field::InputOpen, Code::Invalid)))]
+#[case::only_opening_button("input_close = 6", "", Some((Field::InputClose, Code::Invalid)))]
+#[case::no_hold("hold_ms = 350", "", Some((Field::HoldMs, Code::Invalid)))]
+#[case::equal_buttons(
+    "input_close = 6",
+    "input_close = 5",
+    Some((Field::InputClose, Code::Invalid))
+)]
+#[case::unknown_opening_button("= 5", "= 8", Some((Field::InputOpen, Code::Missing)))]
+#[case::unknown_closing_button("= 6", "= 8", Some((Field::InputClose, Code::Missing)))]
 #[case::no_pause("= 700", "= 0", Some((Field::DirectionPauseMs, Code::Invalid)))]
 fn cover_is_checked(
     #[case] valid: &str,
@@ -311,4 +327,13 @@ fn saved_devices_replace_the_file() {
     devices.save(&path).unwrap();
 
     assert_eq!(DevicesConfig::load(&path, &rail()).unwrap(), devices);
+}
+
+#[test]
+fn buttons_of_a_cover_are_used_inputs() {
+    let devices = DevicesConfig::parse(&BLIND.replace("true", "false"), &rail()).unwrap();
+
+    let used: Vec<_> = (0..8).filter(|&input| devices.uses_input(input)).collect();
+
+    assert_eq!(used, [5, 6]);
 }

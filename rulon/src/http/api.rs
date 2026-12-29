@@ -40,7 +40,9 @@ impl IntoResponse for AppError {
             AppError::UnknownInput(_)
             | AppError::UnknownOutput(_)
             | AppError::UnknownDevice { .. } => StatusCode::NOT_FOUND,
-            AppError::DisabledDevice { .. } | AppError::PausedSwitch(_) => StatusCode::CONFLICT,
+            AppError::DisabledDevice { .. }
+            | AppError::PausedSwitch(_)
+            | AppError::LockedCover(_) => StatusCode::CONFLICT,
             AppError::InvalidDeviceFile(_) => StatusCode::UNPROCESSABLE_ENTITY,
             AppError::Save(_) => StatusCode::INTERNAL_SERVER_ERROR,
             AppError::Stopped => StatusCode::SERVICE_UNAVAILABLE,

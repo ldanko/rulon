@@ -34,4 +34,9 @@ impl Button {
         self.pressed = inputs[self.input];
         self.pressed && !was_pressed
     }
+
+    /// Returns true if the button was pressed at the last update.
+    pub fn is_pressed(&self) -> bool {
+        self.pressed
+    }
 }

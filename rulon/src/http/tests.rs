@@ -120,6 +120,9 @@ async fn application_with(
             travel_margin_seconds: 2.0,
             tilt_open_seconds: Some(1.5),
             tilt_close_seconds: Some(1.25),
+            input_open: Some(0),
+            input_close: Some(1),
+            hold_ms: Some(500),
             direction_pause_ms: 600,
             note: None,
         }],
@@ -222,7 +225,7 @@ async fn call_tool(router: &Router, name: &str, arguments: Value) -> Result<Stri
     "list_covers",
     json!({}),
     json!({"covers": [
-        {"id": "blind", "name": "Blind", "area": null, "enabled": true, "output_open": 3, "output_close": 4, "travel_open_seconds": 41.5, "travel_close_seconds": 40.0, "travel_margin_seconds": 2.0, "tilt_open_seconds": 1.5, "tilt_close_seconds": 1.25, "direction_pause_ms": 600, "note": null, "motion": "stopped"}
+        {"id": "blind", "name": "Blind", "area": null, "enabled": true, "output_open": 3, "output_close": 4, "travel_open_seconds": 41.5, "travel_close_seconds": 40.0, "travel_margin_seconds": 2.0, "tilt_open_seconds": 1.5, "tilt_close_seconds": 1.25, "input_open": 0, "input_close": 1, "hold_ms": 500, "direction_pause_ms": 600, "note": null, "motion": "stopped"}
     ]})
 )]
 #[tokio::test]
@@ -376,6 +379,35 @@ async fn paused_switch_turns_on_only_by_overriding_the_pause() {
     for _ in 0..2 {
         assert_eq!(commands.try_recv().as_ref(), Ok(&expected));
     }
+}
+
+#[tokio::test]
+async fn cover_locked_by_its_buttons_only_stops() {
+    let (router, mut commands) = application_with(|devices| {
+        let mut outputs = bitbox![u8, Lsb0; 0; 5];
+        devices.update(Instant::now(), bits![u8, Lsb0; 1, 1, 0], &mut outputs);
+    })
+    .await;
+    let uri = "/api/v1/covers/blind";
+
+    let (status, body) = call_api(&router, "PUT", uri, r#"{"action": "open"}"#).await;
+    let arguments = json!({"id": "blind", "action": "open"});
+    let text = call_tool(&router, "control_cover", arguments).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body,
+        "cover \"blind\" does not move until both its buttons are released"
+    );
+    assert_eq!(text, Err(body));
+    assert!(commands.try_recv().is_err());
+
+    let (status, _) = call_api(&router, "PUT", uri, r#"{"action": "stop"}"#).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let stop = Command::ControlCover {
+        id: "blind".to_owned(),
+        action: CoverAction::Stop,
+    };
+    assert_eq!(commands.try_recv(), Ok(stop));
 }
 
 #[tokio::test(start_paused = true)]

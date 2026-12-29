@@ -249,7 +249,9 @@ impl McpServer {
 
     /// Open, close or stop a cover. It moves until its end position unless it is
     /// stopped before. A cover that moves in the other direction first stops for
-    /// a moment. Fails for a cover with `enabled` set to false.
+    /// a moment. Fails for a cover with `enabled` set to false, and when opening
+    /// or closing after somebody has pressed both its buttons, until both are
+    /// released.
     #[tool(annotations(read_only_hint = false, idempotent_hint = true))]
     async fn control_cover(
         &self,

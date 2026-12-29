@@ -366,8 +366,8 @@ pub struct CoverConfig {
     pub name: String,
     /// Part of the house where the cover is
     pub area: Option<String>,
-    /// False to keep the cover stopped and ignore all requests. It still owns
-    /// its outputs.
+    /// False to keep the cover stopped and ignore its buttons and all requests.
+    /// It still owns its channels.
     pub enabled: bool,
     /// Zero-based number of the output that opens the cover. For a blind or
     /// a shutter this is up. An output belongs to one device.
@@ -398,6 +398,18 @@ pub struct CoverConfig {
     /// `tilt_open_seconds`.
     #[schemars(range(min = 0))]
     pub tilt_close_seconds: Option<f64>,
+    /// Zero-based number of the input with a momentary push button that opens the
+    /// cover. A press while the cover moves stops it. Several devices may share
+    /// an input. Requires `input_close` and `hold_ms`.
+    pub input_open: Option<usize>,
+    /// Zero-based number of the input with a momentary push button that closes
+    /// the cover, different from `input_open`. A press while the cover moves
+    /// stops it. Requires `input_open` and `hold_ms`.
+    pub input_close: Option<usize>,
+    /// How many milliseconds a button must be held to move the cover only until
+    /// the release. After a shorter press the cover moves the whole way. With 0
+    /// every release stops it. Requires `input_open` and `input_close`.
+    pub hold_ms: Option<u32>,
     /// Pause in milliseconds with both outputs off before the cover changes its
     /// direction. More than 0.
     #[schemars(range(min = 1))]
@@ -436,6 +448,12 @@ pub enum Field {
     OutputClose,
     /// Input number
     Input,
+    /// Number of the input with the button that opens
+    InputOpen,
+    /// Number of the input with the button that closes
+    InputClose,
+    /// Shortest time of holding a button
+    HoldMs,
     /// Time after which a request to turn on expires
     RequestValidMinutes,
     /// Longest time that a switch may stay on
@@ -487,6 +505,15 @@ fn is_valid_id(id: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
     })
+}
+
+/// Checks that the rail has the input.
+fn check_input(field: Field, input: usize, input_bits: usize) -> Result<(), Problem> {
+    if input >= input_bits {
+        let problem = format!("input {input} does not exist");
+        return Err((field, Code::Missing, problem));
+    }
+    Ok(())
 }
 
 impl DeviceSettings<'_> {
@@ -590,13 +617,8 @@ impl DeviceConfig for LightConfig {
     }
 
     fn check_own(&self, input_bits: usize) -> Result<(), Problem> {
-        if let Some(input) = self.input
-            && input >= input_bits
-        {
-            let problem = format!("input {input} does not exist");
-            return Err((Field::Input, Code::Missing, problem));
-        }
-        Ok(())
+        self.input
+            .map_or(Ok(()), |input| check_input(Field::Input, input, input_bits))
     }
 }
 
@@ -678,7 +700,8 @@ impl DeviceConfig for CoverConfig {
         &mut devices.covers
     }
 
-    fn check_own(&self, _: usize) -> Result<(), Problem> {
+    fn check_own(&self, input_bits: usize) -> Result<(), Problem> {
+        self.check_buttons(input_bits)?;
         // TOML has also infinity and NaN, which are not a duration.
         let is_duration = |seconds| Duration::try_from_secs_f64(seconds).is_ok();
         let is_travel = |seconds| seconds > 0.0 && is_duration(seconds);
@@ -735,10 +758,37 @@ impl DeviceConfig for CoverConfig {
     }
 }
 
+impl CoverConfig {
+    /// Checks the settings of the buttons.
+    fn check_buttons(&self, input_bits: usize) -> Result<(), Problem> {
+        let field = match (self.input_open, self.input_close, self.hold_ms) {
+            (None, None, None) => return Ok(()),
+            (Some(open), Some(close), Some(_)) => {
+                check_input(Field::InputOpen, open, input_bits)?;
+                check_input(Field::InputClose, close, input_bits)?;
+                if open == close {
+                    let problem = "input_close is the same as input_open".to_owned();
+                    return Err((Field::InputClose, Code::Invalid, problem));
+                }
+                return Ok(());
+            }
+            (None, ..) => Field::InputOpen,
+            (_, None, _) => Field::InputClose,
+            (.., None) => Field::HoldMs,
+        };
+        let problem = "input_open, input_close and hold_ms require each other".to_owned();
+        Err((field, Code::Invalid, problem))
+    }
+}
+
 impl DevicesConfig {
     /// Checks whether a device uses the input, even if the device is disabled.
     pub fn uses_input(&self, number: usize) -> bool {
-        self.lights.iter().any(|light| light.input == Some(number))
+        let lights = self.lights.iter().map(|light| light.input);
+        let covers = self.covers.iter();
+        lights
+            .chain(covers.flat_map(|cover| [cover.input_open, cover.input_close]))
+            .any(|input| input == Some(number))
     }
 
     /// Checks whether a device uses the output, even if the device is disabled.
