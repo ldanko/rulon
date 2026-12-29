@@ -1,9 +1,10 @@
 use std::time::Duration;
 
 use kbus::bitvec::prelude::*;
+use rstest::rstest;
 
 use super::*;
-use crate::config::{LightConfig, SwitchConfig};
+use crate::config::{CoverConfig, LightConfig, SwitchConfig};
 
 fn devices(lights: &[(&str, usize, usize)]) -> Devices {
     let lights = lights
@@ -148,4 +149,172 @@ fn new_switch_turns_its_output_off() {
     current.replace(latest, Instant::now(), &inputs, &mut outputs);
 
     assert_eq!(outputs.iter_ones().collect::<Vec<_>>(), [4]);
+}
+
+/// Creates a cover on outputs 1 and 2 that moves for 3 seconds at most.
+fn blind() -> CoverConfig {
+    CoverConfig {
+        id: "blind".to_owned(),
+        name: "Blind".to_owned(),
+        area: None,
+        enabled: true,
+        output_open: 1,
+        output_close: 2,
+        travel_open_seconds: 1.0,
+        travel_close_seconds: 1.0,
+        travel_margin_seconds: 2.0,
+        tilt_open_seconds: None,
+        tilt_close_seconds: None,
+        direction_pause_ms: 600,
+        note: None,
+    }
+}
+
+fn with_covers(covers: Vec<CoverConfig>) -> Devices {
+    Devices::new(Arc::new(DevicesConfig {
+        covers,
+        ..DevicesConfig::default()
+    }))
+}
+
+#[rstest]
+#[case::same_configuration(|_: &mut DevicesConfig| {}, true)]
+#[case::other_device(|config: &mut DevicesConfig| config.lights = light_on(5), true)]
+#[case::name(|config: &mut DevicesConfig| config.covers[0].name.push('2'), false)]
+#[case::disabled(|config: &mut DevicesConfig| config.covers[0].enabled = false, false)]
+#[case::deleted(|config: &mut DevicesConfig| config.covers.clear(), false)]
+#[case::output_taken_by_a_light(
+    |config: &mut DevicesConfig| {
+        config.covers[0].output_open = 3;
+        config.lights = light_on(1);
+    },
+    false
+)]
+fn only_a_change_of_a_moving_cover_stops_it(
+    #[case] change: fn(&mut DevicesConfig),
+    #[case] expected: bool,
+) {
+    let start = Instant::now();
+    let inputs = bitbox![u8, Lsb0; 0; 8];
+    let mut outputs = bitbox![u8, Lsb0; 0; 8];
+    let mut current = with_covers(vec![blind()]);
+    current.update(start, &inputs, &mut outputs);
+    let opened_at = start + Duration::from_secs(1);
+    current.control_cover("blind", CoverAction::Open, opened_at, &mut outputs);
+    assert_eq!(outputs.iter_ones().collect::<Vec<_>>(), [1]);
+
+    let mut config = DevicesConfig::clone(current.config());
+    change(&mut config);
+    let changed_at = opened_at + Duration::from_secs(1);
+    let latest = Devices::new(Arc::new(config));
+    current.replace(latest, changed_at, &inputs, &mut outputs);
+
+    assert_eq!(outputs[1], expected);
+    assert_eq!(outputs.count_ones(), usize::from(expected));
+}
+
+#[test]
+fn change_of_another_device_keeps_a_waiting_movement() {
+    let start = Instant::now();
+    let at = |millis| start + Duration::from_millis(millis);
+    let inputs = bitbox![u8, Lsb0; 0; 8];
+    let mut outputs = bitbox![u8, Lsb0; 0; 8];
+    let mut current = with_covers(vec![blind()]);
+    current.update(start, &inputs, &mut outputs);
+    current.control_cover("blind", CoverAction::Open, at(1000), &mut outputs);
+    current.control_cover("blind", CoverAction::Close, at(1500), &mut outputs);
+
+    let mut config = DevicesConfig::clone(current.config());
+    config.lights = light_on(5);
+    let latest = Devices::new(Arc::new(config));
+    current.replace(latest, at(1800), &inputs, &mut outputs);
+    current.update(at(2099), &inputs, &mut outputs);
+    assert_eq!(outputs.count_ones(), 0);
+
+    current.update(at(2100), &inputs, &mut outputs);
+    assert_eq!(outputs.iter_ones().collect::<Vec<_>>(), [2]);
+}
+
+/// Returns the configuration of a light on this output.
+fn light_on(output: usize) -> Vec<LightConfig> {
+    devices(&[("desk", output, 1)]).config().lights.clone()
+}
+
+/// Sends random requests and changes of the configuration to a cover for
+/// 40 minutes of its time, and checks its two outputs in each cycle.
+#[test]
+fn random_requests_never_break_the_rules_of_the_drive() {
+    const CYCLE: Duration = Duration::from_millis(10);
+    // Times in cycles
+    const PAUSE: u32 = 60;
+    const LONGEST_MOVE: u32 = 300;
+
+    let mut seed = 0x2545_f491_u32;
+    // Xorshift, which always gives the same sequence.
+    let mut random = |end: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed % end
+    };
+    let mut renamed = blind();
+    renamed.name = "Renamed".to_owned();
+    let mut swapped = blind();
+    (swapped.output_open, swapped.output_close) = (2, 1);
+    let mut disabled = blind();
+    disabled.enabled = false;
+    let configs = [
+        vec![blind()],
+        vec![renamed],
+        vec![swapped],
+        vec![disabled],
+        vec![],
+    ];
+
+    let inputs = bitbox![u8, Lsb0; 0; 8];
+    let mut outputs = bitbox![u8, Lsb0; 0; 8];
+    let mut current = with_covers(vec![blind()]);
+    let start = Instant::now();
+    // The last cycle with each output on, and the start of its movement
+    let mut last_on = [None, None];
+    let mut started = [0; 2];
+    let mut changes_of_direction = 0;
+    let mut whole_moves = 0;
+    for cycle in 1..=240_000 {
+        let now = start + cycle * CYCLE;
+        current.update(now, &inputs, &mut outputs);
+        match random(400) {
+            0..=2 => current.control_cover("blind", CoverAction::Open, now, &mut outputs),
+            3..=5 => current.control_cover("blind", CoverAction::Close, now, &mut outputs),
+            6 => current.control_cover("blind", CoverAction::Stop, now, &mut outputs),
+            7 if random(4) == 0 => {
+                let config = configs[random(5) as usize].clone();
+                current.replace(with_covers(config), now, &inputs, &mut outputs);
+            }
+            _ => {}
+        }
+
+        assert!(!(outputs[1] && outputs[2]), "both directions are on");
+        for index in 0..2 {
+            if !outputs[index + 1] {
+                continue;
+            }
+            if last_on[index] != Some(cycle - 1) {
+                started[index] = cycle;
+                if let Some(other) = last_on[1 - index] {
+                    // The other output turned off one cycle after this time.
+                    assert!(cycle - other > PAUSE, "too short pause");
+                    changes_of_direction += usize::from(last_on[index] < Some(other));
+                }
+            }
+            last_on[index] = Some(cycle);
+            let moving = cycle - started[index];
+            assert!(moving < LONGEST_MOVE, "too long movement");
+            whole_moves += usize::from(moving == LONGEST_MOVE - 1);
+        }
+    }
+
+    // The sequence has reached what the test is about.
+    assert!(changes_of_direction > 100, "{changes_of_direction}");
+    assert!(whole_moves > 10, "{whole_moves}");
 }

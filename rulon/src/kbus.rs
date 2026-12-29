@@ -29,6 +29,7 @@ use crate::{
     config::DevicesConfig,
     devices::{
         Devices,
+        covers::{CoverAction, Covers},
         switches::{SwitchRequest, Switches},
     },
 };
@@ -55,6 +56,8 @@ pub struct Snapshot {
     pub devices: Arc<DevicesConfig>,
     /// Switches with their times
     pub switches: Switches,
+    /// Covers with their movement
+    pub covers: Covers,
 }
 
 /// Request from the application to the loop. An unknown number or identifier has
@@ -82,6 +85,13 @@ pub enum Command {
         id: String,
         /// Requested state
         request: SwitchRequest,
+    },
+    /// Opens, closes or stops a cover.
+    ControlCover {
+        /// Identifier of the cover
+        id: String,
+        /// Requested action
+        action: CoverAction,
     },
     /// Sets an output, unless a device uses it at that moment.
     SetFreeOutput {
@@ -189,6 +199,7 @@ fn run(
                 || previous.outputs.as_bitslice() != outputs
                 || !Arc::ptr_eq(&previous.devices, devices.config())
                 || previous.switches != *devices.switches()
+                || previous.covers != *devices.covers()
         });
         if changed {
             let snapshot = Snapshot {
@@ -196,6 +207,7 @@ fn run(
                 outputs: ProcessData::from_bitslice(outputs),
                 devices: devices.config().clone(),
                 switches: devices.switches().clone(),
+                covers: devices.covers().clone(),
             };
             previous = Some(snapshot.clone());
             // The bus must keep running if the panel is gone.
@@ -232,6 +244,9 @@ fn run(
                 Command::SetLight { id, on } => devices.set_light(&id, on, bus.outputs_mut()),
                 Command::SetSwitch { id, request } => {
                     devices.set_switch(&id, request, now, bus.outputs_mut());
+                }
+                Command::ControlCover { id, action } => {
+                    devices.control_cover(&id, action, now, bus.outputs_mut());
                 }
                 Command::SetFreeOutput { number, value } => {
                     devices.set_free_output(number, value, bus.outputs_mut());

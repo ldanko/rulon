@@ -7,6 +7,7 @@ use std::{
     iter,
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use anyhow::{Context, anyhow, ensure};
@@ -180,6 +181,8 @@ pub struct DevicesConfig {
     pub lights: Vec<LightConfig>,
     /// Switches, each with its own output
     pub switches: Vec<SwitchConfig>,
+    /// Covers, each with its own two outputs
+    pub covers: Vec<CoverConfig>,
 }
 
 /// Numbers of the outputs of a device.
@@ -188,7 +191,6 @@ pub enum Outputs {
     /// The device has one output.
     Single(usize),
     /// The device has an output for each direction of its drive.
-    #[expect(dead_code, reason = "covers will use it")]
     Dual {
         /// Output that opens
         open: usize,
@@ -352,6 +354,58 @@ pub struct SwitchConfig {
     pub note: Option<String>,
 }
 
+/// Configuration of a cover, such as a blind, a curtain or a shutter, with
+/// a drive that has a separate output for each direction.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CoverConfig {
+    /// Stable identifier, unique among covers. Lowercase letters `a-z`, digits
+    /// and single underscores between them.
+    pub id: String,
+    /// Name shown to the user
+    pub name: String,
+    /// Part of the house where the cover is
+    pub area: Option<String>,
+    /// False to keep the cover stopped and ignore all requests. It still owns
+    /// its outputs.
+    pub enabled: bool,
+    /// Zero-based number of the output that opens the cover. For a blind or
+    /// a shutter this is up. An output belongs to one device.
+    pub output_open: usize,
+    /// Zero-based number of the output that closes the cover, different from
+    /// `output_open`
+    pub output_close: usize,
+    /// Time in seconds of the whole way from closed to open, with the turn of
+    /// the slats. More than 0.
+    #[schemars(range(min = 0))]
+    pub travel_open_seconds: f64,
+    /// Time in seconds of the whole way from open to closed, with the turn of
+    /// the slats. More than 0.
+    #[schemars(range(min = 0))]
+    pub travel_close_seconds: f64,
+    /// How many seconds longer than the whole way the output stays on, so that
+    /// the cover reaches the end position. With 0 it turns off right after the
+    /// time of the whole way.
+    #[schemars(range(min = 0))]
+    pub travel_margin_seconds: f64,
+    /// Time in seconds in which the slats turn at the beginning of opening. More
+    /// than 0 and less than `travel_open_seconds`. Leave it out for a cover
+    /// without slats. Requires `tilt_close_seconds`.
+    #[schemars(range(min = 0))]
+    pub tilt_open_seconds: Option<f64>,
+    /// Time in seconds in which the slats turn at the beginning of closing. More
+    /// than 0 and less than `travel_close_seconds`. Requires
+    /// `tilt_open_seconds`.
+    #[schemars(range(min = 0))]
+    pub tilt_close_seconds: Option<f64>,
+    /// Pause in milliseconds with both outputs off before the cover changes its
+    /// direction. More than 0.
+    #[schemars(range(min = 1))]
+    pub direction_pause_ms: u32,
+    /// Note of the user, such as the type of the drive. It may have many lines.
+    pub note: Option<String>,
+}
+
 /// A setting that breaks a rule.
 #[derive(Debug, PartialEq, Error, Serialize)]
 #[error("{message}")]
@@ -388,6 +442,18 @@ pub enum Field {
     MaxOnMinutes,
     /// Pause after the longest time
     PauseMinutes,
+    /// Time of the whole way when opening
+    TravelOpenSeconds,
+    /// Time of the whole way when closing
+    TravelCloseSeconds,
+    /// Additional time after the whole way
+    TravelMarginSeconds,
+    /// Time of the turn of the slats when opening
+    TiltOpenSeconds,
+    /// Time of the turn of the slats when closing
+    TiltCloseSeconds,
+    /// Pause before a change of the direction
+    DirectionPauseMs,
     /// Power in watts
     PowerWatts,
     /// Multiplier of the power
@@ -584,6 +650,91 @@ impl DeviceConfig for SwitchConfig {
     }
 }
 
+impl DeviceConfig for CoverConfig {
+    const CLASS: &'static str = "cover";
+
+    fn settings(&self) -> DeviceSettings<'_> {
+        DeviceSettings {
+            class: Self::CLASS,
+            id: &self.id,
+            name: &self.name,
+            area: self.area.as_deref(),
+            enabled: self.enabled,
+            outputs: Outputs::Dual {
+                open: self.output_open,
+                close: self.output_close,
+            },
+            power_watts: None,
+            power_multiplier: None,
+            note: self.note.as_deref(),
+        }
+    }
+
+    fn list(devices: &DevicesConfig) -> &[CoverConfig] {
+        &devices.covers
+    }
+
+    fn list_mut(devices: &mut DevicesConfig) -> &mut Vec<CoverConfig> {
+        &mut devices.covers
+    }
+
+    fn check_own(&self, _: usize) -> Result<(), Problem> {
+        // TOML has also infinity and NaN, which are not a duration.
+        let is_duration = |seconds| Duration::try_from_secs_f64(seconds).is_ok();
+        let is_travel = |seconds| seconds > 0.0 && is_duration(seconds);
+        let is_tilt = |tilt: Option<f64>, travel| {
+            tilt.is_none_or(|seconds| seconds > 0.0 && seconds < travel)
+        };
+
+        let (field, problem) = if self.output_open == self.output_close {
+            (
+                Field::OutputClose,
+                "output_close is the same as output_open",
+            )
+        } else if !is_travel(self.travel_open_seconds) {
+            (
+                Field::TravelOpenSeconds,
+                "travel_open_seconds is not a time longer than 0",
+            )
+        } else if !is_travel(self.travel_close_seconds) {
+            (
+                Field::TravelCloseSeconds,
+                "travel_close_seconds is not a time longer than 0",
+            )
+        } else if !is_duration(self.travel_margin_seconds) {
+            (
+                Field::TravelMarginSeconds,
+                "travel_margin_seconds is not a time",
+            )
+        } else if self.tilt_open_seconds.is_none() && self.tilt_close_seconds.is_some() {
+            (
+                Field::TiltOpenSeconds,
+                "tilt_close_seconds requires tilt_open_seconds",
+            )
+        } else if self.tilt_close_seconds.is_none() && self.tilt_open_seconds.is_some() {
+            (
+                Field::TiltCloseSeconds,
+                "tilt_open_seconds requires tilt_close_seconds",
+            )
+        } else if !is_tilt(self.tilt_open_seconds, self.travel_open_seconds) {
+            (
+                Field::TiltOpenSeconds,
+                "tilt_open_seconds is not more than 0 and less than travel_open_seconds",
+            )
+        } else if !is_tilt(self.tilt_close_seconds, self.travel_close_seconds) {
+            (
+                Field::TiltCloseSeconds,
+                "tilt_close_seconds is not more than 0 and less than travel_close_seconds",
+            )
+        } else if self.direction_pause_ms == 0 {
+            (Field::DirectionPauseMs, "direction_pause_ms is 0")
+        } else {
+            return Ok(());
+        };
+        Err((field, Code::Invalid, problem.to_owned()))
+    }
+}
+
 impl DevicesConfig {
     /// Checks whether a device uses the input, even if the device is disabled.
     pub fn uses_input(&self, number: usize) -> bool {
@@ -604,7 +755,9 @@ impl DevicesConfig {
     /// Returns the common settings of the devices of all classes.
     pub fn devices(&self) -> impl Iterator<Item = DeviceSettings<'_>> {
         let lights = self.lights.iter().map(DeviceConfig::settings);
-        lights.chain(self.switches.iter().map(DeviceConfig::settings))
+        let switches = self.switches.iter().map(DeviceConfig::settings);
+        let covers = self.covers.iter().map(DeviceConfig::settings);
+        lights.chain(switches).chain(covers)
     }
 
     /// Loads the devices from a TOML file and checks them against the rail.
@@ -631,6 +784,7 @@ impl DevicesConfig {
             path = %path.display(),
             lights = devices.lights.len(),
             switches = devices.switches.len(),
+            covers = devices.covers.len(),
             "Devices loaded"
         );
         Ok(devices)
@@ -643,10 +797,15 @@ impl DevicesConfig {
     /// Returns [`InvalidSetting`] if a setting breaks a rule, or another error
     /// if the text is not a valid device file.
     pub fn parse(contents: &str, rail: &Rail) -> Result<DevicesConfig, anyhow::Error> {
-        let DevicesConfig { lights, switches } = toml::from_str(contents)?;
+        let DevicesConfig {
+            lights,
+            switches,
+            covers,
+        } = toml::from_str(contents)?;
         let mut checked = DevicesConfig::default();
         checked.add_checked(lights, rail)?;
         checked.add_checked(switches, rail)?;
+        checked.add_checked(covers, rail)?;
         Ok(checked)
     }
 

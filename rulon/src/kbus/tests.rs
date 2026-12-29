@@ -2,7 +2,7 @@ use rstest::rstest;
 use tokio::{sync::mpsc::unbounded_channel, time::timeout};
 
 use super::*;
-use crate::config::{DevicesConfig, LightConfig, SwitchConfig};
+use crate::config::{CoverConfig, DevicesConfig, LightConfig, SwitchConfig};
 
 const PRESS: Command = Command::SetInput {
     number: 13,
@@ -101,6 +101,21 @@ async fn output_of_a_device_ignores_requests_for_free_outputs() {
                 power_multiplier: None,
                 note: None,
             }],
+            covers: vec![CoverConfig {
+                id: "blind".to_owned(),
+                name: "Blind".to_owned(),
+                area: None,
+                enabled: true,
+                output_open: 5,
+                output_close: 6,
+                travel_open_seconds: 30.0,
+                travel_close_seconds: 30.0,
+                travel_margin_seconds: 2.0,
+                tilt_open_seconds: None,
+                tilt_close_seconds: None,
+                direction_pause_ms: 600,
+                note: None,
+            }],
         });
         Command::ReplaceDevices(Devices::new(config))
     };
@@ -114,6 +129,10 @@ async fn output_of_a_device_ignores_requests_for_free_outputs() {
             override_pause: false,
         },
     };
+    let open_blind = Command::ControlCover {
+        id: "blind".to_owned(),
+        action: CoverAction::Open,
+    };
     // Each step runs in a separate cycle. Commands in one step run in order.
     let steps = [
         (vec![set(1, true), set(2, true), set(90, true)], vec![1, 2]),
@@ -124,15 +143,25 @@ async fn output_of_a_device_ignores_requests_for_free_outputs() {
                 replace(vec![light("desk", 1, None)]),
                 set(1, true),
                 set(4, true),
+                set(5, true),
+                set(6, true),
             ],
             vec![2],
         ),
         (vec![turn_on("desk"), turn_on_heating], vec![1, 2, 4]),
+        // The cover starts after its pause.
+        (vec![open_blind], vec![1, 2, 4, 5]),
         (
-            vec![set(1, false), set(4, false), set(3, true)],
-            vec![1, 2, 3, 4],
+            vec![
+                set(1, false),
+                set(4, false),
+                set(5, false),
+                set(6, true),
+                set(3, true),
+            ],
+            vec![1, 2, 3, 4, 5],
         ),
-        (vec![Command::TurnOffFreeOutputs], vec![1, 4]),
+        (vec![Command::TurnOffFreeOutputs], vec![1, 4, 5]),
     ];
     let (command_tx, command_rx) = unbounded_channel();
     let (snapshot_tx, mut snapshots) = unbounded_channel();

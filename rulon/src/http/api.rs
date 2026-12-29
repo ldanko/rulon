@@ -17,8 +17,8 @@ use tokio_stream::{Stream, StreamExt, iter};
 
 use crate::{
     app::{App, AppError},
-    config::{DeviceConfig, LightConfig, SwitchConfig},
-    http::{Bit, Image, IoModules, Lights, SwitchChange, Switches},
+    config::{CoverConfig, DeviceConfig, LightConfig, SwitchConfig},
+    http::{Bit, CoverChange, Covers, Image, IoModules, Lights, SwitchChange, Switches},
 };
 
 /// How often an event stream sends `ping`, whatever else it sends. The panel
@@ -104,6 +104,19 @@ async fn set_switch(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn covers(State(app): State<App>) -> Json<Covers> {
+    Json(Covers::new(&app))
+}
+
+async fn control_cover(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    Json(CoverChange { action }): Json<CoverChange>,
+) -> Result<StatusCode, AppError> {
+    app.control_cover(&id, action)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn add_device<D: DeviceConfig + DeserializeOwned>(
     State(app): State<App>,
     Json(device): Json<D>,
@@ -170,20 +183,22 @@ where
     })
 }
 
-/// Sends all modules, inputs, outputs, lights and switches after connecting.
-/// Later sends the whole group in which something has changed. A slow client
-/// skips intermediate states.
+/// Sends all modules, inputs, outputs, lights, switches and covers after
+/// connecting. Later sends the whole group in which something has changed.
+/// A slow client skips intermediate states.
 async fn events(State(app): State<App>) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
     let modules = state_events(app.clone(), "modules", |app| IoModules::new(app.rail()));
     let inputs = state_events(app.clone(), "input", |app| Image(app.inputs()));
     let outputs = state_events(app.clone(), "output", |app| Image(app.outputs()));
     let lights = state_events(app.clone(), "lights", Lights::new);
-    let switches = state_events(app, "switches", Switches::new);
+    let switches = state_events(app.clone(), "switches", Switches::new);
+    let covers = state_events(app, "covers", Covers::new);
     // `KeepAlive` of axum would wait with `ping` until there are no other events.
     let pings =
         iter(repeat_with(|| Ok(Event::default().event("ping").data("")))).throttle(PING_INTERVAL);
     let channels = modules.merge(inputs).merge(outputs);
-    Sse::new(channels.merge(lights).merge(switches).merge(pings))
+    let devices = lights.merge(switches).merge(covers);
+    Sse::new(channels.merge(devices).merge(pings))
 }
 
 /// Creates the routes of the API.
@@ -218,6 +233,18 @@ pub fn router() -> Router<App> {
         .route(
             "/api/v1/switches/{id}/config",
             put(update_device::<SwitchConfig>),
+        )
+        .route(
+            "/api/v1/covers",
+            get(covers).post(add_device::<CoverConfig>),
+        )
+        .route(
+            "/api/v1/covers/{id}",
+            put(control_cover).delete(delete_device::<CoverConfig>),
+        )
+        .route(
+            "/api/v1/covers/{id}/config",
+            put(update_device::<CoverConfig>),
         )
         .route(
             "/api/v1/devices.toml",

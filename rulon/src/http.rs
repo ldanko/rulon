@@ -22,6 +22,7 @@ use crate::{
     app::App,
     config::HttpConfig,
     devices::{
+        covers::{CoverAction, CoverState},
         lights::LightState,
         switches::{SwitchRequest, SwitchState},
     },
@@ -166,6 +167,27 @@ impl From<SwitchChange> for SwitchRequest {
             SwitchRequest::Off
         }
     }
+}
+
+/// State of all covers.
+#[derive(Debug, PartialEq, Serialize, JsonSchema)]
+struct Covers {
+    covers: Vec<CoverState>,
+}
+
+impl Covers {
+    fn new(app: &App) -> Covers {
+        Covers {
+            covers: app.covers().collect(),
+        }
+    }
+}
+
+/// Requested action of a cover, as clients send it.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct CoverChange {
+    /// What the cover should do
+    action: CoverAction,
 }
 
 /// Panel files. A release build fails if the panel has not been built.

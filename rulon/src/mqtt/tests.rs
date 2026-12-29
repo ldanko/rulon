@@ -7,7 +7,7 @@ use tokio::sync::mpsc::unbounded_channel;
 use super::*;
 use crate::{
     config::DevicesConfig,
-    devices::switches::Switches,
+    devices::{covers::Covers, switches::Switches},
     kbus::{Command, Snapshot},
 };
 
@@ -52,6 +52,7 @@ async fn message_controls_the_device_from_its_topic(
         inputs: ProcessData::default(),
         outputs: ProcessData::default(),
         switches: Switches::new(&devices.switches),
+        covers: Covers::new(&devices.covers),
         devices: Arc::new(devices),
     };
     snapshot_tx.send(snapshot).unwrap();

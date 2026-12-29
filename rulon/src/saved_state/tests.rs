@@ -12,7 +12,7 @@ use tokio::{
 use super::*;
 use crate::{
     config::{LightConfig, SwitchConfig},
-    devices::switches::Switches,
+    devices::{covers::Covers, switches::Switches},
     kbus::Snapshot,
 };
 
@@ -87,6 +87,7 @@ fn only_enabled_lights_that_were_on_return() {
             power_multiplier: None,
             note: None,
         }],
+        ..DevicesConfig::default()
     };
     let mut outputs = bitbox![u8, Lsb0; 0; 8];
 
@@ -201,6 +202,7 @@ fn snapshot(devices: &Arc<DevicesConfig>, inputs: &[usize], outputs: &[usize]) -
         outputs: image(outputs),
         devices: devices.clone(),
         switches: Switches::default(),
+        covers: Covers::default(),
     }
 }
 

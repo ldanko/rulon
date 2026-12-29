@@ -393,3 +393,84 @@ async fn disabled_switch_turns_off_and_rejects_commands() {
     assert_eq!(text, body);
     assert_eq!(switches(&router).await[0]["on"], false);
 }
+
+async fn covers(router: &Router) -> Value {
+    let (_, body) = call_api(router, "GET", "/api/v1/covers", "").await;
+    from_str::<Value>(&body).unwrap()["covers"].clone()
+}
+
+#[rstest]
+#[case::api(false)]
+#[case::mcp(true)]
+#[tokio::test]
+async fn edited_covers_apply_at_once_and_stop(#[case] use_mcp: bool) {
+    let directory = tempdir().unwrap();
+    let file = directory.path().join("devices.toml");
+    let router = running_application(file.clone()).await;
+    let blind = json!({"id": "blind", "name": "Blind", "enabled": true, "output_open": 88, "output_close": 89, "travel_open_seconds": 41.5, "travel_close_seconds": 40, "travel_margin_seconds": 2, "direction_pause_ms": 600});
+    let curtain = json!({"id": "curtain", "name": "Curtain", "enabled": true, "output_open": 60, "output_close": 61, "travel_open_seconds": 20, "travel_close_seconds": 20, "travel_margin_seconds": 0, "direction_pause_ms": 600});
+    let renamed = json!({"id": "office", "name": "Office", "area": "Office", "enabled": true, "output_open": 88, "output_close": 89, "travel_open_seconds": 41.5, "travel_close_seconds": 40.0, "travel_margin_seconds": 2.0, "tilt_open_seconds": 1.5, "tilt_close_seconds": 1.25, "direction_pause_ms": 700, "note": "Somfy"});
+    let call = async |tool: &str, arguments: Value, method: &str, path: &str, body: &Value| {
+        if use_mcp {
+            call_tool(&router, tool, arguments).await.unwrap();
+        } else {
+            let uri = format!("/api/v1/covers{path}");
+            let (status, text) = call_api(&router, method, &uri, &body.to_string()).await;
+            assert!(status.is_success(), "{status} {text}");
+        }
+    };
+
+    call("add_cover", blind.clone(), "POST", "", &blind).await;
+    call("add_cover", curtain.clone(), "POST", "", &curtain).await;
+    let open = json!({"action": "open"});
+    let arguments = json!({"id": "blind", "action": "open"});
+    call("control_cover", arguments, "PUT", "/blind", &open).await;
+    timeout(Duration::from_secs(2), async {
+        while covers(&router).await[0]["motion"] != "opening" {
+            sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let id = json!({"id": "curtain"});
+    call("delete_cover", id, "DELETE", "/curtain", &json!(null)).await;
+    let after_other_change = covers(&router).await[0]["motion"].clone();
+    let arguments = json!({"id": "blind", "cover": renamed.clone()});
+    call("update_cover", arguments, "PUT", "/blind/config", &renamed).await;
+
+    assert_eq!(after_other_change, "opening");
+    let mut expected = json!([renamed]);
+    expected[0]["motion"] = json!("stopped");
+    assert_eq!(covers(&router).await, expected);
+    let (_, outputs) = call_api(&router, "GET", "/api/v1/io/output", "").await;
+    assert!(!outputs.contains('1'), "{outputs}");
+    assert_eq!(covers(&running_application(file).await).await, expected);
+}
+
+#[tokio::test]
+async fn api_and_mcp_reject_the_same_requests_for_covers() {
+    let directory = tempdir().unwrap();
+    let router = running_application(directory.path().join("devices.toml")).await;
+    let mut blind = json!({"id": "blind", "name": "Blind", "enabled": false, "output_open": 88, "output_close": 88, "travel_open_seconds": 41.5, "travel_close_seconds": 40, "travel_margin_seconds": 2, "direction_pause_ms": 600});
+
+    let uri = "/api/v1/covers";
+    let (status, body) = call_api(&router, "POST", uri, &blind.to_string()).await;
+    let text = call_tool(&router, "add_cover", blind.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(from_str::<Value>(&body).unwrap()["field"], "output_close");
+    assert_eq!(text, body);
+
+    blind["output_close"] = json!(89);
+    call_tool(&router, "add_cover", blind).await.unwrap();
+    let uri = "/api/v1/covers/blind";
+    let (status, body) = call_api(&router, "PUT", uri, r#"{"action": "open"}"#).await;
+    let arguments = json!({"id": "blind", "action": "open"});
+    let text = call_tool(&router, "control_cover", arguments)
+        .await
+        .unwrap_err();
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body, "cover \"blind\" is disabled");
+    assert_eq!(text, body);
+}

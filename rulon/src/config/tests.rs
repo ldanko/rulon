@@ -61,12 +61,12 @@ fn mqtt_settings_are_checked(#[case] valid: &str, #[case] invalid: &str, #[case]
     assert!(error.contains(expected), "{error}");
 }
 
-/// Eight inputs and four outputs
+/// Eight inputs and five outputs
 fn rail() -> Rail {
     Rail::from_modules([Module {
         type_code: 0,
         inputs: ProcessRegion::new(0, 8),
-        outputs: ProcessRegion::new(0, 4),
+        outputs: ProcessRegion::new(0, 5),
     }])
     .unwrap()
 }
@@ -79,7 +79,7 @@ fn rail() -> Rail {
 #[case::duplicate_id("desk", "Shelf", 2, 7, Some((Field::Id, Code::Taken)))]
 #[case::blank_name("shelf", " ", 2, 7, Some((Field::Name, Code::Invalid)))]
 #[case::duplicate_output("shelf", "Shelf", 3, 7, Some((Field::Output, Code::Taken)))]
-#[case::unknown_output("shelf", "Shelf", 4, 7, Some((Field::Output, Code::Missing)))]
+#[case::unknown_output("shelf", "Shelf", 5, 7, Some((Field::Output, Code::Missing)))]
 #[case::unknown_input("shelf", "Shelf", 2, 8, Some((Field::Input, Code::Missing)))]
 fn second_light_is_checked(
     #[case] id: &str,
@@ -166,6 +166,109 @@ fn times_of_a_switch_are_checked(#[case] settings: &str, #[case] expected: Optio
     assert_eq!(field, expected);
 }
 
+/// A blind that opens on output 0, closes on output 1 and has slats.
+const BLIND: &str = r#"
+    [[covers]]
+    id = "blind"
+    name = "Blind"
+    enabled = true
+    output_open = 0
+    output_close = 1
+    travel_open_seconds = 41.5
+    travel_close_seconds = 40
+    travel_margin_seconds = 2
+    tilt_open_seconds = 1.5
+    tilt_close_seconds = 1.2
+    direction_pause_ms = 700
+"#;
+
+#[rstest]
+#[case::all_settings("", "", None)]
+#[case::no_slats("tilt_open_seconds = 1.5\n    tilt_close_seconds = 1.2", "", None)]
+#[case::no_margin("= 2", "= 0", None)]
+#[case::unknown_open("output_open = 0", "output_open = 5", Some((Field::OutputOpen, Code::Missing)))]
+#[case::unknown_close(
+    "output_close = 1",
+    "output_close = 5",
+    Some((Field::OutputClose, Code::Missing))
+)]
+#[case::taken_open("output_open = 0", "output_open = 3", Some((Field::OutputOpen, Code::Taken)))]
+#[case::taken_close(
+    "output_close = 1",
+    "output_close = 3",
+    Some((Field::OutputClose, Code::Taken))
+)]
+#[case::equal_outputs(
+    "output_close = 1",
+    "output_close = 0",
+    Some((Field::OutputClose, Code::Invalid))
+)]
+#[case::zero_travel("= 41.5", "= 0", Some((Field::TravelOpenSeconds, Code::Invalid)))]
+#[case::negative_travel("= 40", "= -40", Some((Field::TravelCloseSeconds, Code::Invalid)))]
+#[case::infinite_travel("= 40", "= inf", Some((Field::TravelCloseSeconds, Code::Invalid)))]
+#[case::travel_is_not_a_number("= 40", "= nan", Some((Field::TravelCloseSeconds, Code::Invalid)))]
+#[case::negative_margin("= 2", "= -2", Some((Field::TravelMarginSeconds, Code::Invalid)))]
+#[case::only_opening_tilt(
+    "tilt_close_seconds = 1.2",
+    "",
+    Some((Field::TiltCloseSeconds, Code::Invalid))
+)]
+#[case::only_closing_tilt(
+    "tilt_open_seconds = 1.5",
+    "",
+    Some((Field::TiltOpenSeconds, Code::Invalid))
+)]
+#[case::zero_tilt("= 1.5", "= 0", Some((Field::TiltOpenSeconds, Code::Invalid)))]
+#[case::tilt_equal_to_opening("= 1.5", "= 41.5", Some((Field::TiltOpenSeconds, Code::Invalid)))]
+#[case::tilt_equal_to_closing("= 1.2", "= 40", Some((Field::TiltCloseSeconds, Code::Invalid)))]
+#[case::no_pause("= 700", "= 0", Some((Field::DirectionPauseMs, Code::Invalid)))]
+fn cover_is_checked(
+    #[case] valid: &str,
+    #[case] replacement: &str,
+    #[case] expected: Option<(Field, Code)>,
+) {
+    let contents = format!("{DESK}{}", BLIND.replace(valid, replacement));
+
+    let result = DevicesConfig::parse(&contents, &rail());
+
+    let error = result.err().map(|err| {
+        let invalid: InvalidSetting = err.downcast().unwrap();
+        (invalid.field, invalid.code)
+    });
+    assert_eq!(error, expected);
+}
+
+#[rstest]
+#[case::travel("travel_open_seconds = 41.5")]
+#[case::margin("travel_margin_seconds = 2")]
+#[case::pause("direction_pause_ms = 700")]
+fn times_of_a_cover_have_no_default(#[case] setting: &str) {
+    let (name, _) = setting.split_once(' ').unwrap();
+
+    let result = DevicesConfig::parse(&BLIND.replace(setting, ""), &rail());
+
+    let error = result.unwrap_err().to_string();
+    assert!(
+        error.contains(&format!("missing field `{name}`")),
+        "{error}"
+    );
+}
+
+#[test]
+fn second_cover_cannot_take_either_output() {
+    for output in [0, 1] {
+        let second = BLIND
+            .replace("\"blind\"", "\"shutter\"")
+            .replace("output_open = 0", "output_open = 2")
+            .replace("output_close = 1", &format!("output_close = {output}"));
+
+        let result = DevicesConfig::parse(&format!("{BLIND}{second}"), &rail());
+
+        let error: InvalidSetting = result.unwrap_err().downcast().unwrap();
+        assert_eq!((error.field, error.code), (Field::OutputClose, Code::Taken));
+    }
+}
+
 #[test]
 fn saved_devices_replace_the_file() {
     let directory = tempdir().unwrap();
@@ -198,6 +301,12 @@ fn saved_devices_replace_the_file() {
         power_multiplier: None,
         note: None,
     });
+
+    // Outputs of the cover would collide with the other devices.
+    let blind = BLIND
+        .replace("output_open = 0", "output_open = 2")
+        .replace("output_close = 1", "output_close = 4");
+    devices.covers = toml::from_str::<DevicesConfig>(&blind).unwrap().covers;
 
     devices.save(&path).unwrap();
 

@@ -20,8 +20,8 @@ use serde::Deserialize;
 
 use crate::{
     app::{App, AppError},
-    config::{LightConfig, SwitchConfig},
-    http::{Bit, Image, IoModules, Lights, SwitchChange, Switches},
+    config::{CoverConfig, LightConfig, SwitchConfig},
+    http::{Bit, CoverChange, Covers, Image, IoModules, Lights, SwitchChange, Switches},
 };
 
 /// Arguments of the MCP tools that read one input or output.
@@ -90,6 +90,31 @@ struct DeleteSwitch {
     id: String,
 }
 
+/// Arguments of the MCP tool `control_cover`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct ControlCover {
+    /// Identifier of the cover
+    id: String,
+    #[serde(flatten)]
+    change: CoverChange,
+}
+
+/// Arguments of the MCP tool `update_cover`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct UpdateCover {
+    /// Current identifier of the cover
+    id: String,
+    /// Complete new configuration. Another `id` here changes the identifier.
+    cover: CoverConfig,
+}
+
+/// Arguments of the MCP tool `delete_cover`.
+#[derive(Debug, Deserialize, JsonSchema)]
+struct DeleteCover {
+    /// Identifier of the cover
+    id: String,
+}
+
 /// Arguments of the MCP tool `replace_device_file`.
 #[derive(Debug, Deserialize, JsonSchema)]
 struct ReplaceDeviceFile {
@@ -130,9 +155,9 @@ impl McpServer {
         self.app.set_light(&id, on)
     }
 
-    /// Add a light and start to control it at once. Use list_lights and
-    /// list_switches to see which outputs are taken. An error names the invalid
-    /// field.
+    /// Add a light and start to control it at once. Use list_lights,
+    /// list_switches and list_covers to see which outputs are taken. An error
+    /// names the invalid field.
     #[tool(annotations(read_only_hint = false, destructive_hint = false))]
     async fn add_light(&self, Parameters(light): Parameters<LightConfig>) -> Result<(), AppError> {
         self.app.add_device(light).await
@@ -182,8 +207,8 @@ impl McpServer {
     }
 
     /// Add a switch and start to control it at once. It starts turned off. Use
-    /// list_lights and list_switches to see which outputs are taken. An error
-    /// names the invalid field.
+    /// list_lights, list_switches and list_covers to see which outputs are taken.
+    /// An error names the invalid field.
     #[tool(annotations(read_only_hint = false, destructive_hint = false))]
     async fn add_switch(
         &self,
@@ -215,6 +240,53 @@ impl McpServer {
         self.app.delete_device::<SwitchConfig>(id).await
     }
 
+    /// List all covers, such as blinds, curtains and shutters, with their
+    /// configuration and current movement. The position is not known.
+    #[tool(annotations(read_only_hint = true))]
+    async fn list_covers(&self) -> wrapper::Json<Covers> {
+        wrapper::Json(Covers::new(&self.app))
+    }
+
+    /// Open, close or stop a cover. It moves until its end position unless it is
+    /// stopped before. A cover that moves in the other direction first stops for
+    /// a moment. Fails for a cover with `enabled` set to false.
+    #[tool(annotations(read_only_hint = false, idempotent_hint = true))]
+    async fn control_cover(
+        &self,
+        Parameters(ControlCover { id, change }): Parameters<ControlCover>,
+    ) -> Result<(), AppError> {
+        self.app.control_cover(&id, change.action)
+    }
+
+    /// Add a cover and start to control it at once. It does not move until it is
+    /// asked to. Use list_lights, list_switches and list_covers to see which
+    /// outputs are taken. An error names the invalid field.
+    #[tool(annotations(read_only_hint = false, destructive_hint = false))]
+    async fn add_cover(&self, Parameters(cover): Parameters<CoverConfig>) -> Result<(), AppError> {
+        self.app.add_device(cover).await
+    }
+
+    /// Replace the configuration of a cover. Start from the values returned by
+    /// list_covers without `motion` and change only what is needed. Any change
+    /// stops a cover that is moving. Set `enabled` to false to stop the cover and
+    /// block its control without deleting it.
+    #[tool(annotations(read_only_hint = false))]
+    async fn update_cover(
+        &self,
+        Parameters(UpdateCover { id, cover }): Parameters<UpdateCover>,
+    ) -> Result<(), AppError> {
+        self.app.update_device(id, cover).await
+    }
+
+    /// Stop a cover and delete it from the configuration.
+    #[tool(annotations(read_only_hint = false, destructive_hint = true))]
+    async fn delete_cover(
+        &self,
+        Parameters(DeleteCover { id }): Parameters<DeleteCover>,
+    ) -> Result<(), AppError> {
+        self.app.delete_device::<CoverConfig>(id).await
+    }
+
     /// Get the device file `devices.toml` with the configuration of all devices.
     /// Use it to make a backup or to compare the devices with another file. It
     /// has no states of devices.
@@ -227,8 +299,8 @@ impl McpServer {
     /// example to restore a backup or to change many devices at once. Devices
     /// missing in the file are deleted, also from Home Assistant, and their
     /// outputs turn off. An invalid file changes nothing. Get the current file
-    /// first with get_device_file. Use update_light or update_switch to change
-    /// one device.
+    /// first with get_device_file. Use update_light, update_switch or
+    /// update_cover to change one device.
     #[tool(annotations(
         read_only_hint = false,
         destructive_hint = true,
@@ -269,7 +341,8 @@ impl McpServer {
 
     /// Change the raw state of a digital input, as if its switch had changed.
     /// The state stays until the next change of the switch or another request.
-    /// To control a device, use its own tool such as set_light or set_switch.
+    /// To control a device, use its own tool such as set_light, set_switch or
+    /// control_cover.
     #[tool(annotations(read_only_hint = false, idempotent_hint = true))]
     async fn set_io_input(
         &self,

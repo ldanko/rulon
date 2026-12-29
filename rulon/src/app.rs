@@ -27,9 +27,10 @@ use tokio_stream::{
 use tracing::error;
 
 use crate::{
-    config::{DeviceConfig, DevicesConfig, InvalidSetting, LightConfig, SwitchConfig},
+    config::{CoverConfig, DeviceConfig, DevicesConfig, InvalidSetting, LightConfig, SwitchConfig},
     devices::{
         Devices,
+        covers::{CoverAction, CoverState},
         lights::LightState,
         switches::{SwitchRequest, SwitchState},
     },
@@ -317,6 +318,31 @@ impl App {
         })
     }
 
+    /// Returns the state of all covers at the time of the call.
+    pub fn covers(&self) -> impl Iterator<Item = CoverState> + use<> {
+        // A borrow kept by the iterator would block newer states.
+        let state = self.state.borrow().clone();
+        (0..state.devices.covers.len())
+            .map(move |index| CoverState::new(&state.devices.covers[index], &state.covers))
+    }
+
+    /// Requests to open, close or stop a cover.
+    ///
+    /// The new state is visible after the next bus cycle. A cover that moves in
+    /// the other direction first stops for its pause.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the cover does not exist or is disabled, or the loop
+    /// has stopped.
+    pub fn control_cover(&self, id: &str, action: CoverAction) -> Result<(), AppError> {
+        check_enabled::<CoverConfig>(&self.state.borrow().devices, id)?;
+        self.send(Command::ControlCover {
+            id: id.to_owned(),
+            action,
+        })
+    }
+
     /// Adds a device, saves it and starts to control it.
     ///
     /// # Errors
@@ -335,7 +361,8 @@ impl App {
     /// Replaces the configuration of a device, saves it and applies it.
     ///
     /// The device keeps its state, unless it moves to another output or is
-    /// disabled. The previous output is then turned off.
+    /// disabled. The previous output is then turned off. A cover stops after any
+    /// change of its configuration.
     ///
     /// # Errors
     ///
@@ -356,7 +383,7 @@ impl App {
         .await
     }
 
-    /// Deletes a device, saves the change and turns the output off.
+    /// Deletes a device, saves the change and turns its outputs off.
     ///
     /// # Errors
     ///
@@ -381,7 +408,7 @@ impl App {
     ///
     /// Outputs that no device uses anymore are turned off. Other outputs keep
     /// their state, except that a switch starts turned off on an output that had
-    /// no switch before.
+    /// no switch before, and a cover stops unless its configuration is the same.
     ///
     /// # Errors
     ///

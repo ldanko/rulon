@@ -5,12 +5,14 @@ use std::{mem, sync::Arc, time::Instant};
 use kbus::ProcessDataView;
 
 use self::{
+    covers::{CoverAction, Covers},
     lights::Lights,
     switches::{SwitchRequest, Switches},
 };
 use crate::config::DevicesConfig;
 
 mod button;
+pub mod covers;
 pub mod lights;
 pub mod switches;
 #[cfg(test)]
@@ -22,6 +24,7 @@ pub struct Devices {
     config: Arc<DevicesConfig>,
     lights: Lights,
     switches: Switches,
+    covers: Covers,
 }
 
 impl Devices {
@@ -30,6 +33,7 @@ impl Devices {
         Devices {
             lights: Lights::new(&config.lights),
             switches: Switches::new(&config.switches),
+            covers: Covers::new(&config.covers),
             config,
         }
     }
@@ -44,6 +48,11 @@ impl Devices {
         &self.switches
     }
 
+    /// Returns the covers with their state.
+    pub fn covers(&self) -> &Covers {
+        &self.covers
+    }
+
     /// Runs the logic of all devices on the current inputs and outputs.
     pub fn update(
         &mut self,
@@ -53,6 +62,7 @@ impl Devices {
     ) {
         self.lights.update(inputs, outputs);
         self.switches.update(now, outputs);
+        self.covers.update(now, outputs);
     }
 
     /// Turns a light on or off. The identifier of an unknown or disabled light
@@ -71,6 +81,18 @@ impl Devices {
         outputs: &mut ProcessDataView,
     ) {
         self.switches.set(id, request, now, outputs);
+    }
+
+    /// Opens, closes or stops a cover. The identifier of an unknown or disabled
+    /// cover has no effect.
+    pub fn control_cover(
+        &mut self,
+        id: &str,
+        action: CoverAction,
+        now: Instant,
+        outputs: &mut ProcessDataView,
+    ) {
+        self.covers.control(id, action, now, outputs);
     }
 
     /// Sets an output that no device uses. Another output does not change.
@@ -93,8 +115,9 @@ impl Devices {
     /// outputs of disabled devices.
     ///
     /// Other outputs keep their state, except that a switch starts turned off on
-    /// an output that had no switch before. A button that is held during the
-    /// change has no effect until it is pressed again.
+    /// an output that had no switch before, and a cover stops unless its
+    /// configuration is the same. A button that is held during the change has no
+    /// effect until it is pressed again.
     pub fn replace(
         &mut self,
         devices: Devices,
@@ -111,6 +134,7 @@ impl Devices {
         for output in disabled.flat_map(|device| device.outputs.numbers()) {
             outputs.set(output, false);
         }
+        self.covers.take_over(&previous.covers, outputs);
         self.switches.take_over(&previous.switches, outputs);
         // New buttons start as pressed. Read them now to notice a press that
         // comes in the next cycle.

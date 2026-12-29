@@ -6,7 +6,7 @@ use rstest::rstest;
 use super::*;
 use crate::{
     config::{DevicesConfig, LightConfig},
-    devices::switches::Switches,
+    devices::{covers::Covers, switches::Switches},
 };
 
 const PREFIX: &str = "pfc200/00:30:de:48:18:71";
@@ -58,6 +58,7 @@ fn snapshot(inputs: [bool; 3], used_inputs: &[usize]) -> Snapshot {
             ..DevicesConfig::default()
         }),
         switches: Switches::default(),
+        covers: Covers::default(),
     }
 }
 

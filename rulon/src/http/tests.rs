@@ -13,7 +13,7 @@ use tower::ServiceExt;
 
 use super::*;
 use crate::{
-    config::{DevicesConfig, LightConfig, SwitchConfig},
+    config::{CoverConfig, DevicesConfig, LightConfig, SwitchConfig},
     devices::{Devices, switches::SwitchRequest},
     kbus::{Command, Snapshot},
 };
@@ -66,14 +66,14 @@ fn rail() -> Rail {
     Rail::from_modules([
         module(0x1234, ProcessRegion::new(0, 3), ProcessRegion::new(0, 1)),
         module(0, ProcessRegion::default(), ProcessRegion::default()),
-        module(0x8202, ProcessRegion::default(), ProcessRegion::new(1, 2)),
+        module(0x8202, ProcessRegion::default(), ProcessRegion::new(1, 4)),
     ])
     .unwrap()
 }
 
-/// Creates the routes of an application with three inputs, three outputs,
-/// a light on output 2 and a switch on output 0. Returns also the requests sent
-/// to the K-Bus loop.
+/// Creates the routes of an application with three inputs, five outputs, a light
+/// on output 2, a switch on output 0 and a cover on outputs 3 and 4. Returns also
+/// the requests sent to the K-Bus loop.
 async fn application() -> (Router, UnboundedReceiver<Command>) {
     application_with(|_| {}).await
 }
@@ -108,6 +108,21 @@ async fn application_with(
             power_multiplier: None,
             note: None,
         }],
+        covers: vec![CoverConfig {
+            id: "blind".to_owned(),
+            name: "Blind".to_owned(),
+            area: None,
+            enabled: true,
+            output_open: 3,
+            output_close: 4,
+            travel_open_seconds: 41.5,
+            travel_close_seconds: 40.0,
+            travel_margin_seconds: 2.0,
+            tilt_open_seconds: Some(1.5),
+            tilt_close_seconds: Some(1.25),
+            direction_pause_ms: 600,
+            note: None,
+        }],
     });
     let mut running = Devices::new(devices.clone());
     change(&mut running);
@@ -116,8 +131,9 @@ async fn application_with(
     snapshot_tx
         .send(Snapshot {
             inputs: bitbox![u8, Lsb0; 0, 1, 0],
-            outputs: bitbox![u8, Lsb0; 0, 0, 1],
+            outputs: bitbox![u8, Lsb0; 0, 0, 1, 0, 0],
             switches: running.switches().clone(),
+            covers: running.covers().clone(),
             devices,
         })
         .unwrap();
@@ -177,13 +193,13 @@ async fn call_tool(router: &Router, name: &str, arguments: Value) -> Result<Stri
             "position": 3,
             "type_code": "0x8202",
             "inputs": null,
-            "outputs": {"first": 1, "count": 2}
+            "outputs": {"first": 1, "count": 4}
         }
     ])
 )]
 #[case::inputs("io/input", "list_io_inputs", json!({}), json!([0, 1, 0]))]
 #[case::input("io/input/1", "get_io_input", json!({"number": 1}), json!(1))]
-#[case::outputs("io/output", "list_io_outputs", json!({}), json!([0, 0, 1]))]
+#[case::outputs("io/output", "list_io_outputs", json!({}), json!([0, 0, 1, 0, 0]))]
 #[case::output("io/output/1", "get_io_output", json!({"number": 1}), json!(0))]
 #[case::lights(
     "lights",
@@ -199,6 +215,14 @@ async fn call_tool(router: &Router, name: &str, arguments: Value) -> Result<Stri
     json!({}),
     json!({"switches": [
         {"id": "office_heating", "name": "Heating", "area": null, "enabled": true, "output": 0, "request_valid_minutes": 15, "max_on_minutes": 30, "pause_minutes": 15, "power_watts": null, "power_multiplier": null, "note": null, "on": false, "turns_off": null, "paused_until": null}
+    ]})
+)]
+#[case::covers(
+    "covers",
+    "list_covers",
+    json!({}),
+    json!({"covers": [
+        {"id": "blind", "name": "Blind", "area": null, "enabled": true, "output_open": 3, "output_close": 4, "travel_open_seconds": 41.5, "travel_close_seconds": 40.0, "travel_margin_seconds": 2.0, "tilt_open_seconds": 1.5, "tilt_close_seconds": 1.25, "direction_pause_ms": 600, "note": null, "motion": "stopped"}
     ]})
 )]
 #[tokio::test]
@@ -240,6 +264,13 @@ async fn api_and_mcp_return_the_same_state(
     json!({"id": "office_heating", "on": true}),
     Command::SetSwitch { id: "office_heating".to_owned(), request: TURN_ON }
 )]
+#[case::cover(
+    "covers/blind",
+    r#"{"action": "close"}"#,
+    "control_cover",
+    json!({"id": "blind", "action": "close"}),
+    Command::ControlCover { id: "blind".to_owned(), action: CoverAction::Close }
+)]
 #[tokio::test]
 async fn api_and_mcp_send_the_same_command(
     #[case] path: &str,
@@ -260,9 +291,16 @@ async fn api_and_mcp_send_the_same_command(
 
 #[rstest]
 #[case::unknown_input("PUT", "io/input/3", "1", StatusCode::NOT_FOUND)]
-#[case::unknown_output("GET", "io/output/3", "", StatusCode::NOT_FOUND)]
+#[case::unknown_output("GET", "io/output/5", "", StatusCode::NOT_FOUND)]
 #[case::unknown_light("PUT", "lights/hall", r#"{"on": true}"#, StatusCode::NOT_FOUND)]
 #[case::unknown_switch("PUT", "switches/desk", r#"{"on": true}"#, StatusCode::NOT_FOUND)]
+#[case::unknown_cover("PUT", "covers/desk", r#"{"action": "stop"}"#, StatusCode::NOT_FOUND)]
+#[case::unknown_action(
+    "PUT",
+    "covers/blind",
+    r#"{"action": "up"}"#,
+    StatusCode::UNPROCESSABLE_ENTITY
+)]
 #[case::invalid_value("PUT", "io/input/0", "2", StatusCode::UNPROCESSABLE_ENTITY)]
 #[case::stopped_loop("PUT", "io/input/0", "1", StatusCode::SERVICE_UNAVAILABLE)]
 #[tokio::test]
@@ -284,7 +322,7 @@ async fn api_reports_failed_requests(
 async fn paused_switch_turns_on_only_by_overriding_the_pause() {
     let start = Instant::now();
     let (router, mut commands) = application_with(|devices| {
-        let mut outputs = bitbox![u8, Lsb0; 0; 3];
+        let mut outputs = bitbox![u8, Lsb0; 0; 5];
         // Repeated requests keep the switch on until its limit of 30 minutes.
         for minute in [0, 10, 20, 31] {
             let now = start + Duration::from_secs(minute * 60);
@@ -350,6 +388,7 @@ async fn changes_do_not_delay_the_ping() {
             outputs: bitbox![u8, Lsb0; 0; 3],
             devices: Arc::default(),
             switches: Devices::new(Arc::default()).switches().clone(),
+            covers: Devices::new(Arc::default()).covers().clone(),
         })
     };
     send(0).unwrap();
